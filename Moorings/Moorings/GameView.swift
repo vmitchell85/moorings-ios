@@ -3,6 +3,7 @@ import SwiftUI
 struct GameView: View {
     @Environment(ProgressStore.self) private var progress
     @Environment(GameSession.self) private var session
+    @Environment(\.skin) private var skin
     @AppStorage("showMistakes") private var showMistakes = true
     @State private var game: Game?
     @State private var showSettings = false
@@ -13,7 +14,7 @@ struct GameView: View {
 
     var body: some View {
         ZStack {
-            WaterBackground()
+            ThemeBackground()
             if let game {
                 GeometryReader { geo in
                     content(game, in: geo.size)
@@ -76,7 +77,7 @@ struct GameView: View {
                 Text(hint(game))
                     .font(.footnote)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(Theme.water.opacity(0.75))
+                    .foregroundStyle(skin.palette.mutedText.opacity(0.8))
                     .fixedSize(horizontal: false, vertical: true)
                 buttons(game)
             }
@@ -86,28 +87,29 @@ struct GameView: View {
     private func buttons(_ game: Game) -> some View {
         HStack(spacing: 14) {
             Button { game.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
-                .buttonStyle(HarborButtonStyle())
+                .buttonStyle(PillButtonStyle())
                 .disabled(!game.canUndo)
                 .opacity(game.canUndo ? 1 : 0.5)
             Button { game.reset() } label: { Label("Reset", systemImage: "arrow.counterclockwise") }
-                .buttonStyle(HarborButtonStyle(color: Theme.coral))
+                .buttonStyle(PillButtonStyle(color: skin.palette.alert))
                 .disabled(game.board.isEmpty)
                 .opacity(game.board.isEmpty ? 0.5 : 1)
         }
     }
 
     private func hint(_ game: Game) -> String {
-        switch game.tool {
-        case .dinghy: "Tap a square to moor a dinghy. Tap a boat to remove it."
-        case .longboat: game.pendingLongboat == nil ? "Tap two side-by-side squares for a longboat."
-                                                    : "Now tap a square beside the marked one."
-        case .dot: "Tap squares to mark them empty."
+        let text = skin.text
+        return switch game.tool {
+        case .dinghy: text.singleHint
+        case .longboat: game.pendingLongboat == nil ? text.doubleHint : text.doubleSecondHint
+        case .dot: text.markHint
         }
     }
 }
 
 /// The level's boats, which double as the tool picker.
 private struct Dock: View {
+    @Environment(\.skin) private var skin
     let game: Game
     let vertical: Bool
 
@@ -115,19 +117,19 @@ private struct Dock: View {
         let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
                               : AnyLayout(HStackLayout(spacing: 10))
         layout {
-            item(.dinghy, placed: game.placedDinghies, total: game.level.dinghies, label: "Dinghies") {
-                BoatGlyph(width: 16, length: 26)
+            item(.dinghy, placed: game.placedDinghies, total: game.level.dinghies, label: skin.text.single.many.capitalizedFirst) {
+                Piece.single(30)
             }
             if game.level.longboats > 0 {
-                item(.longboat, placed: game.placedLongboats, total: game.level.longboats, label: "Longboats") {
-                    BoatGlyph(width: 15, length: 40, horizontal: true, seats: 3)
+                item(.longboat, placed: game.placedLongboats, total: game.level.longboats, label: skin.text.double.many.capitalizedFirst) {
+                    Piece.double(length: 48, thickness: 24)
                 }
             }
             item(.dot, placed: nil, total: nil, label: "Dot") {
                 HStack(spacing: 8) {
-                    Circle().fill(Theme.water.opacity(0.8)).frame(width: 10, height: 10).frame(width: 26, height: 26)
+                    Circle().fill(skin.palette.text.opacity(0.7)).frame(width: 10, height: 10).frame(width: 26, height: 26)
                     if vertical {
-                        Text("Mark empty").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.foam)
+                        Text("Mark empty").font(.subheadline.weight(.semibold)).foregroundStyle(skin.palette.text)
                     }
                 }
             }
@@ -143,14 +145,14 @@ private struct Dock: View {
                 if let placed, let total {
                     Text("\(placed)/\(total)")
                         .font(.headline.monospacedDigit())
-                        .foregroundStyle(placed > total ? Theme.coral : placed == total ? Theme.amber : Theme.foam)
+                        .foregroundStyle(placed > total ? skin.palette.alert : placed == total ? skin.palette.emphasis : skin.palette.text)
                 }
             }
             .padding(.horizontal, 14)
             .frame(minWidth: vertical ? 150 : nil, alignment: .leading)
             .frame(height: 44)
-            .background(Capsule().fill(selected ? .white.opacity(0.2) : .white.opacity(0.07)))
-            .overlay(Capsule().strokeBorder(selected ? Theme.amber : .white.opacity(0.12), lineWidth: selected ? 2 : 1))
+            .background(Capsule().fill(skin.palette.text.opacity(selected ? 0.2 : 0.07)))
+            .overlay(Capsule().strokeBorder(selected ? skin.palette.accent : skin.palette.text.opacity(0.12), lineWidth: selected ? 2 : 1))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(total.map { "\(label), \(placed ?? 0) of \($0) placed" } ?? label)
@@ -159,6 +161,7 @@ private struct Dock: View {
 }
 
 private struct BoardView: View {
+    @Environment(\.skin) private var skin
     let game: Game
     let showMistakes: Bool
     private let gap: CGFloat = 4
@@ -205,7 +208,7 @@ private struct BoardView: View {
                     ForEach(0..<Board.size, id: \.self) { c in
                         let pos = Cell(row: r, col: c)
                         let boat = game.board.boat(at: pos)
-                        CellView(isBuoy: game.level.buoys.contains(pos), boat: boat,
+                        CellView(cell: pos, isBuoy: game.level.buoys.contains(pos), boat: boat,
                                  hasDot: game.board.dots.contains(pos), isPending: game.pendingLongboat == pos,
                                  isConflict: boat.map(conflicts.contains) ?? false, size: cell)
                             .onTapGesture { withAnimation(.spring(duration: 0.25)) { game.tap(pos) } }
@@ -216,24 +219,28 @@ private struct BoardView: View {
         }
         .padding(inset)
         .overlay(alignment: .topLeading) {
-            // Each longboat is one hull spanning its two squares.
+            // Each longboat is one piece spanning its two squares.
             ForEach(Array(game.board.boats.filter(\.isLong)), id: \.self) { boat in
                 let first = boat.cells[0], vertical = boat.isVertical
                 let span = 2 * cell + gap
-                BoatGlyph(width: cell * 0.62, length: span - cell * 0.14, horizontal: !vertical, seats: 3,
-                          hull: conflicts.contains(boat) ? Theme.coral : Theme.amber)
-                    .frame(width: vertical ? cell : span, height: vertical ? span : cell)
+                Piece.double(length: span, thickness: cell, vertical: vertical,
+                             variant: variant(first), mistake: conflicts.contains(boat))
                     .offset(x: inset + CGFloat(first.col) * (cell + gap), y: inset + CGFloat(first.row) * (cell + gap))
                     .allowsHitTesting(false)
                     .transition(.scale.combined(with: .opacity))
             }
         }
-        .background(RoundedRectangle(cornerRadius: 16).fill(Theme.deep))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.teal, lineWidth: 2))
+        .background(RoundedRectangle(cornerRadius: 16).fill(skin.palette.board))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(skin.palette.frame, lineWidth: 2))
     }
 }
 
+/// Themes that vary piece colors pick one per square from this, so a piece keeps its color.
+private func variant(_ cell: Cell) -> Int { (cell.row + 2 * cell.col) % 3 }
+
 private struct CellView: View {
+    @Environment(\.skin) private var skin
+    let cell: Cell
     let isBuoy: Bool
     let boat: Boat?
     let hasDot: Bool
@@ -242,47 +249,54 @@ private struct CellView: View {
     let size: CGFloat
 
     var body: some View {
+        let palette = skin.palette, art = skin.art
+        let shape = RoundedRectangle(cornerRadius: size * 0.18)
         ZStack {
-            RoundedRectangle(cornerRadius: size * 0.18)
-                .fill(isConflict ? Color(red: 1, green: 0.85, blue: 0.82) : isBuoy ? Theme.shallows : Theme.water)
+            shape.fill(isConflict ? palette.mistakeCell : isBuoy ? palette.fixedCell
+                       : art.cellColor(row: cell.row, col: cell.col, palette: palette))
+            Canvas { gc, canvasSize in art.drawCell(&gc, Pen(canvasSize), row: cell.row, col: cell.col) }
+                .clipShape(shape)
             if isPending {
-                RoundedRectangle(cornerRadius: size * 0.18)
-                    .strokeBorder(Theme.amber, style: StrokeStyle(lineWidth: 3, dash: [6, 4]))
-                BoatGlyph(width: size * 0.36, length: size * 0.6, hull: Theme.amber.opacity(0.45))
+                shape.strokeBorder(palette.accent, style: StrokeStyle(lineWidth: 3, dash: [6, 4]))
+                Piece.single(size * 0.7).opacity(0.45)
             }
             if isBuoy {
-                BuoyGlyph(size: size)
+                Piece.fixed(size)
             } else if let boat, !boat.isLong {
-                BoatGlyph(width: size * 0.56, length: size * 0.86, hull: isConflict ? Theme.coral : Theme.amber)
+                Piece.single(size, variant: variant(cell), mistake: isConflict)
                     .transition(.scale)
             } else if boat == nil, hasDot {
-                Circle().fill(Theme.teal.opacity(0.6)).frame(width: size * 0.18)
+                Circle().fill(palette.mark).frame(width: size * 0.18)
             }
         }
         .frame(width: size, height: size)
         .contentShape(Rectangle())
-        .accessibilityLabel(isBuoy ? "Buoy" : boat?.isLong == true ? "Longboat" : boat != nil ? "Dinghy"
-                            : hasDot ? "Dot" : "Empty")
+        .accessibilityLabel(isBuoy ? skin.text.fixed.one.capitalizedFirst
+                            : boat?.isLong == true ? skin.text.double.one.capitalizedFirst
+                            : boat != nil ? skin.text.single.one.capitalizedFirst : hasDot ? "Dot" : "Empty")
     }
 }
 
 private struct CountChip: View {
+    @Environment(\.skin) private var skin
     let target: Int
     let covered: Int
 
     var body: some View {
         Text("\(target)")
             .font(.subheadline.weight(.bold).monospacedDigit())
-            .foregroundStyle(covered > target ? .white : covered == target ? Theme.navy : Theme.foam)
+            .foregroundStyle(covered > target ? .white : covered == target ? skin.palette.onAccent : skin.palette.text)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(covered > target ? Theme.coral : covered == target ? Theme.amber : .white.opacity(0.12))
+                    .fill(covered > target ? skin.palette.alert : covered == target ? skin.palette.accent
+                          : skin.palette.text.opacity(0.12))
             )
     }
 }
 
 private struct WinCard: View {
+    @Environment(\.skin) private var skin
     let isLast: Bool
     let onNext: () -> Void
     let onLevels: () -> Void
@@ -292,31 +306,40 @@ private struct WinCard: View {
         VStack(spacing: 14) {
             HStack(spacing: 14) {
                 ForEach(0..<3) { i in
-                    BoatGlyph(width: 22, length: i == 1 ? 46 : 36, seats: i == 1 ? 2 : 1)
-                        .offset(y: bob ? -4 : 4)
-                        .rotationEffect(.degrees(bob ? 6 : -6))
-                        .animation(.easeInOut(duration: 1.1).repeatForever().delay(Double(i) * 0.2), value: bob)
+                    Group {
+                        if i == 1 {
+                            Piece.double(length: 56, thickness: 28, vertical: true, variant: 1)
+                        } else {
+                            Piece.single(40, variant: i)
+                        }
+                    }
+                    .offset(y: bob ? -4 : 4)
+                    .rotationEffect(.degrees(bob ? 6 : -6))
+                    .animation(.easeInOut(duration: 1.1).repeatForever().delay(Double(i) * 0.2), value: bob)
                 }
             }
-            Text(isLast ? "Harbor complete!" : "All moored!")
+            Text(isLast ? skin.text.lastTitle : skin.text.winTitle)
                 .font(.system(size: 30, weight: .heavy, design: .rounded))
-            Text(isLast ? "You solved every level." : "Every buoy has its boat.")
+                .multilineTextAlignment(.center)
+            Text(isLast ? skin.text.lastDetail : skin.text.winDetail)
                 .font(.subheadline)
-                .foregroundStyle(Theme.water.opacity(0.85))
+                .multilineTextAlignment(.center)
+                .foregroundStyle(skin.palette.mutedText.opacity(0.9))
             HStack(spacing: 12) {
-                Button("Levels", action: onLevels).buttonStyle(HarborButtonStyle())
+                Button("Levels", action: onLevels).buttonStyle(PillButtonStyle())
                 if !isLast {
-                    Button("Next Level", action: onNext).buttonStyle(HarborButtonStyle(color: Theme.coral))
+                    Button("Next Level", action: onNext).buttonStyle(PillButtonStyle(color: skin.palette.alert))
                 }
             }
             .padding(.top, 4)
         }
-        .foregroundStyle(Theme.foam)
+        .foregroundStyle(skin.palette.text)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 22)
-        .background(RoundedRectangle(cornerRadius: 26).fill(Theme.navy.opacity(0.95)))
-        .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Theme.amber, lineWidth: 2))
-        .shadow(color: Theme.amber.opacity(0.3), radius: 24)
+        .padding(.horizontal, 12)
+        .background(RoundedRectangle(cornerRadius: 26).fill(skin.palette.card.opacity(0.95)))
+        .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(skin.palette.accent, lineWidth: 2))
+        .shadow(color: skin.palette.accent.opacity(0.3), radius: 24)
         .onAppear { bob = true }
     }
 }

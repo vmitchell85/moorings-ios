@@ -181,6 +181,21 @@ final class Game {
                 tool = .longboat
                 tap(long.cells[0])
             }
+        case "showcase":
+            // Every kind of piece at once, for theme screenshots: the solution's longboats,
+            // two dinghies, one dinghy touching them, and a dot.
+            apply { state in
+                state.boats = Set(solution.filter(\.isLong) + solution.filter { !$0.isLong }.prefix(2))
+                let anchor = solution.filter { !$0.isLong }[0].cells[0]
+                if let near = Cell.all.first(where: { anchor.touches($0) && !level.buoys.contains($0) && state.boat(at: $0) == nil }) {
+                    state.boats.insert(Boat(near))
+                }
+                if let far = Cell.all.reversed().first(where: { cell in
+                    !level.buoys.contains(cell) && !state.boats.contains { $0.touches(Boat(cell)) }
+                }) {
+                    state.dots.insert(far)
+                }
+            }
         default:
             break
         }

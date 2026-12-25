@@ -3,12 +3,16 @@ import SwiftUI
 @main
 struct MooringsApp: App {
     @State private var progress = ProgressStore()
+    @AppStorage(Themes.storageKey) private var themeID = Themes.defaultID
 
     var body: some Scene {
         WindowGroup {
+            let skin = Themes.named(themeID)
             ContentView()
                 .environment(progress)
-                .preferredColorScheme(.dark)
+                .environment(\.skin, skin)
+                .preferredColorScheme(skin.palette.scheme)
+                .tint(skin.palette.accent)
         }
     }
 }
@@ -43,7 +47,6 @@ struct ContentView: View {
             }
             .onChange(of: path.isEmpty) { updateColumns() }
         }
-        .tint(Theme.amber)
         .environment(session)
         #if DEBUG
         .onAppear {
@@ -80,7 +83,7 @@ struct ContentView: View {
                     game(number, onLevels: { columns = .all })
                 } else {
                     ZStack {
-                        WaterBackground()
+                        ThemeBackground()
                         ContentUnavailableView("Pick a level", systemImage: "sailboat",
                                                description: Text("Choose a level from the list to start mooring."))
                     }

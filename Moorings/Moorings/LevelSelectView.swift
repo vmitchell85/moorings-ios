@@ -2,6 +2,7 @@ import SwiftUI
 
 struct LevelSelectView: View {
     @Environment(ProgressStore.self) private var progress
+    @Environment(\.skin) private var skin
     /// The level open beside the list, in the sidebar layout.
     let current: Int?
     let open: (Int) -> Void
@@ -19,12 +20,12 @@ struct LevelSelectView: View {
 
     var body: some View {
         ZStack {
-            WaterBackground()
+            ThemeBackground()
             ScrollView {
                 LazyVStack(spacing: 18, pinnedViews: [.sectionHeaders]) {
                     header
                     continueCard
-                    ForEach(Levels.chapters) { chapter in
+                    ForEach(Levels.chapters(named: skin.text.chapters)) { chapter in
                         chapterSection(chapter)
                     }
                 }
@@ -46,21 +47,28 @@ struct LevelSelectView: View {
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .sheet(isPresented: $showRules) { RulesView() }
+        #if DEBUG
+        // Screenshot hooks: `-openSettings YES` or `-openRules YES` opens that sheet at launch.
+        .onAppear {
+            showSettings = UserDefaults.standard.bool(forKey: "openSettings")
+            showRules = UserDefaults.standard.bool(forKey: "openRules")
+        }
+        #endif
     }
 
     private var header: some View {
         VStack(spacing: 6) {
             HStack(spacing: 12) {
-                BuoyGlyph(size: 40)
-                BoatGlyph(width: 22, length: 34)
-                BoatGlyph(width: 22, length: 60, horizontal: true, seats: 3)
+                Piece.fixed(44)
+                Piece.single(42)
+                Piece.double(length: 70, thickness: 36, variant: 1)
             }
-            Text("Moorings")
+            Text(skin.text.title)
                 .font(.system(size: 38, weight: .heavy, design: .rounded))
-                .foregroundStyle(Theme.foam)
-            Text("Tie every boat to its buoy")
+                .foregroundStyle(skin.palette.text)
+            Text(skin.text.tagline)
                 .font(.subheadline)
-                .foregroundStyle(Theme.water.opacity(0.75))
+                .foregroundStyle(skin.palette.mutedText.opacity(0.8))
         }
     }
 
@@ -72,10 +80,10 @@ struct LevelSelectView: View {
                 Spacer()
                 Text("\(solved) of \(Levels.all.count) solved")
                     .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(Theme.amber)
+                    .foregroundStyle(skin.palette.emphasis)
             }
             ProgressView(value: Double(solved), total: Double(Levels.all.count))
-                .tint(Theme.amber)
+                .tint(skin.palette.accent)
             if let next = nextLevel {
                 Button { open(next.number) } label: {
                     HStack {
@@ -85,19 +93,19 @@ struct LevelSelectView: View {
                         Text("Level \(next.number)").monospacedDigit()
                         Image(systemName: "chevron.right").font(.caption.weight(.bold))
                     }
-                    .foregroundStyle(Theme.navy)
+                    .foregroundStyle(skin.palette.onAccent)
                     .padding(.horizontal, 16)
                     .frame(height: 48)
-                    .background(Theme.amber, in: RoundedRectangle(cornerRadius: 14))
+                    .background(skin.palette.accent, in: RoundedRectangle(cornerRadius: 14))
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Continue with level \(next.number)")
             }
         }
-        .foregroundStyle(Theme.foam)
+        .foregroundStyle(skin.palette.text)
         .padding(16)
-        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 18))
-        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.12)))
+        .background(skin.palette.card.opacity(0.6), in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(skin.palette.text.opacity(0.12)))
     }
 
     private func chapterSection(_ chapter: Chapter) -> some View {
@@ -134,29 +142,29 @@ struct LevelSelectView: View {
                 Text(chapter.name).font(.headline)
                 Text(unlocked ? "Levels \(first)–\(last)" : "Solve level \(first - 1) to unlock")
                     .font(.caption)
-                    .foregroundStyle(Theme.water.opacity(0.7))
+                    .foregroundStyle(skin.palette.mutedText.opacity(0.8))
             }
             Spacer()
             if unlocked {
                 Text("\(solved)/\(chapter.levels.count)")
                     .font(.subheadline.weight(.semibold).monospacedDigit())
-                    .foregroundStyle(solved == chapter.levels.count ? Theme.amber : Theme.foam)
+                    .foregroundStyle(solved == chapter.levels.count ? skin.palette.emphasis : skin.palette.text)
                 ProgressView(value: Double(solved), total: Double(chapter.levels.count))
-                    .tint(Theme.amber)
+                    .tint(skin.palette.accent)
                     .frame(width: 56)
                 Image(systemName: "chevron.down")
                     .font(.caption.weight(.bold))
                     .rotationEffect(.degrees(expanded ? 0 : -90))
-                    .foregroundStyle(Theme.water.opacity(0.7))
+                    .foregroundStyle(skin.palette.mutedText.opacity(0.8))
             } else {
-                Image(systemName: "lock.fill").foregroundStyle(Theme.foam.opacity(0.5))
+                Image(systemName: "lock.fill").foregroundStyle(skin.palette.text.opacity(0.5))
             }
         }
-        .foregroundStyle(unlocked ? Theme.foam : Theme.foam.opacity(0.55))
+        .foregroundStyle(skin.palette.text.opacity(unlocked ? 1 : 0.55))
         .padding(.horizontal, 14)
         .padding(.vertical, 10)
-        .background(RoundedRectangle(cornerRadius: 14).fill(Theme.navy.opacity(0.92)))
-        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.1)))
+        .background(RoundedRectangle(cornerRadius: 14).fill(skin.palette.card.opacity(0.94)))
+        .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(skin.palette.text.opacity(0.1)))
         .accessibilityElement(children: .combine)
     }
 
@@ -169,23 +177,26 @@ struct LevelSelectView: View {
         Button { open(level.number) } label: {
             Text("\(level.number)")
                 .font(.system(size: 18, weight: .bold, design: .rounded).monospacedDigit())
-                .foregroundStyle(isNext ? Theme.navy : unlocked ? Theme.foam : Theme.foam.opacity(0.35))
+                .foregroundStyle(isNext ? skin.palette.onAccent : solved ? skin.palette.text
+                                 : unlocked ? skin.palette.onButton : skin.palette.text.opacity(0.35))
                 .frame(maxWidth: .infinity)
                 .frame(height: 54)
                 .background(
                     RoundedRectangle(cornerRadius: 12)
-                        .fill(isNext ? Theme.amber : solved ? Theme.deep : unlocked ? Theme.teal : Color.white.opacity(0.05))
+                        .fill(isNext ? skin.palette.accent : solved ? skin.palette.card
+                              : unlocked ? skin.palette.button : skin.palette.text.opacity(0.06))
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(isOpen ? Theme.foam : solved ? Theme.amber.opacity(0.8) : .white.opacity(0.12),
+                        .strokeBorder(isOpen ? skin.palette.text : solved ? skin.palette.accent.opacity(0.8)
+                                      : skin.palette.text.opacity(0.12),
                                       lineWidth: isOpen ? 3 : solved ? 1.5 : 1)
                 )
                 .overlay(alignment: .topTrailing) {
                     if solved {
                         Image(systemName: "checkmark.circle.fill")
                             .font(.system(size: 12))
-                            .foregroundStyle(Theme.amber)
+                            .foregroundStyle(skin.palette.accent)
                             .padding(4)
                     }
                 }

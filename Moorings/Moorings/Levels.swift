@@ -10,17 +10,14 @@ enum Levels {
         return file.levels.map { Level(number: $0.number, solution: $0.solution) }
     }()
 
-    /// Levels come in chapters of 25, named for how far from shore they are.
+    /// Levels come in chapters of 25. Each theme names them; see themes.json.
     static let chapterSize = 25
-    static let chapterNames = ["Calm Harbor", "Inner Bay", "Breakwater", "Lighthouse Point", "Open Sound",
-                               "Tidal Narrows", "Kelp Shallows", "Outer Banks", "Fog Bank", "Squall Line",
-                               "Deep Water", "Storm Coast"]
 
-    static var chapters: [Chapter] {
+    static func chapters(named names: [String]) -> [Chapter] {
         stride(from: 0, to: all.count, by: chapterSize).map { start in
             let index = start / chapterSize
             return Chapter(index: index,
-                           name: index < chapterNames.count ? chapterNames[index] : "Chapter \(index + 1)",
+                           name: index < names.count ? names[index] : "Chapter \(index + 1)",
                            levels: Array(all[start..<min(start + chapterSize, all.count)]))
         }
     }

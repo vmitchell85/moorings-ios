@@ -22,6 +22,19 @@ final class LevelTests: XCTestCase {
         }
     }
 
+    /// themes.json is shared with the web version, so it can gain or lose a theme
+    /// without a matching Swift change.
+    func testEveryThemeHasWordingAndChapterNames() {
+        XCTAssertEqual(Set(Themes.all.map(\.id)), Set(ThemeText.file.themes.map(\.id)))
+        XCTAssertEqual(Themes.named("no-such-theme").id, "moorings")
+        let chapters = Levels.chapters(named: []).count
+        for theme in Themes.all {
+            XCTAssertGreaterThanOrEqual(theme.text.chapters.count, chapters, theme.id)
+            XCTAssertEqual(theme.text.win.count, 2, theme.id)
+            XCTAssertEqual(theme.text.last.count, 2, theme.id)
+        }
+    }
+
     func testLevelFileMatchesTheApp() throws {
         // The web version reads the stored counts and kit, so they must agree with the app's.
         let url = try XCTUnwrap(Bundle.main.url(forResource: "levels", withExtension: "json"))
