@@ -1,20 +1,20 @@
 #!/usr/bin/env python3
-"""Generates Tree Toppers levels that have exactly one solution.
+"""Generates Moorings levels that have exactly one solution.
 
 Rules (the app's Puzzle.swift implements the same rules), from the GiiKER board:
-- 6x6 board with fixed trees. The player places star pieces on empty cells.
-- A single star covers one cell. A double star covers two orthogonally
-  adjacent cells, horizontal or vertical.
-- Pieces pair one-to-one with trees: each piece has at least one cell
-  orthogonally adjacent to its own tree, so pieces placed == trees.
-- No two pieces touch, diagonals included (a double's own cells are fine).
-- The player's inventory is 7 singles and 2 doubles; each level says which
-  pieces its solution uses.
-- Optional row/column counts tally covered cells, so a double counts once per cell.
+- 6x6 board with fixed buoys. The player places boats on empty cells.
+- A dinghy covers one cell. A longboat covers two orthogonally adjacent
+  cells, horizontal or vertical.
+- Boats pair one-to-one with buoys: each boat has at least one cell
+  orthogonally adjacent to its own buoy, so boats placed == buoys.
+- No two boats touch, diagonals included (a longboat's own cells are fine).
+- The player's inventory is 7 dinghies and 2 longboats; each level says which
+  boats its solution uses.
+- Row/column counts tally covered cells, so a longboat counts once per cell.
 
 Uniqueness is checked with the row/column counts as clues, as on the physical
-board: with 2-cell doubles, almost no board is unique without them. Prints Swift level strings to stdout. In a level string, "T" is a tree,
-"1" a single star, and a pair of matching letters ("A", "B") a double star.
+board: with 2-cell longboats, almost no board is unique without them. Prints Swift level strings to stdout. In a level string, "O" is a buoy,
+"1" a dinghy, and a pair of matching letters ("A", "B") a longboat.
 
 Usage: generate_levels.py [seed]
 """
@@ -37,30 +37,30 @@ def touches(a, b):
     return max(abs(a[0] - b[0]), abs(a[1] - b[1])) <= 1
 
 
-def counts(pieces):
+def counts(boats):
     rows, cols = [0] * N, [0] * N
-    for piece in pieces:
-        for r, c in piece:
+    for boat in boats:
+        for r, c in boat:
             rows[r] += 1
             cols[c] += 1
     return rows, cols
 
 
-def solve(trees, singles, doubles, row_counts, col_counts, limit=2):
-    """Returns (distinct piece sets found, up to limit; search nodes).
+def solve(buoys, dinghies, longboats, row_counts, col_counts, limit=2):
+    """Returns (distinct boat sets found, up to limit; search nodes).
 
     Placements must match the row and column counts of covered cells."""
-    trees = sorted(trees)
-    tree_set = set(trees)
+    buoys = sorted(buoys)
+    buoy_set = set(buoys)
     found = set()
     nodes = 0
-    pieces = []  # tuples of sorted cells
+    boats = []  # tuples of sorted cells
     covered = set()
-    claimed = [False] * len(trees)
+    claimed = [False] * len(buoys)
     rows, cols = [0] * N, [0] * N
 
     def free(cell):
-        return cell not in tree_set and rows[cell[0]] < row_counts[cell[0]] and \
+        return cell not in buoy_set and rows[cell[0]] < row_counts[cell[0]] and \
             cols[cell[1]] < col_counts[cell[1]] and all(not touches(cell, s) for s in covered)
 
     def rec(s_left, d_left):
@@ -72,11 +72,11 @@ def solve(trees, singles, doubles, row_counts, col_counts, limit=2):
             i = claimed.index(False)
         except ValueError:
             if rows == row_counts and cols == col_counts:
-                found.add(frozenset(pieces))
+                found.add(frozenset(boats))
             return
         claimed[i] = True
         options = set()
-        for cell in neighbors4(trees[i]):
+        for cell in neighbors4(buoys[i]):
             if not free(cell):
                 continue
             if s_left:
@@ -85,33 +85,33 @@ def solve(trees, singles, doubles, row_counts, col_counts, limit=2):
                 for other in neighbors4(cell):
                     if free(other):
                         options.add(tuple(sorted((cell, other))))
-        for piece in sorted(options):
-            for r, c in piece:
+        for boat in sorted(options):
+            for r, c in boat:
                 rows[r] += 1
                 cols[c] += 1
-            if all(rows[r] <= row_counts[r] and cols[c] <= col_counts[c] for r, c in piece):
-                pieces.append(piece)
-                covered.update(piece)
-                if len(piece) == 1:
+            if all(rows[r] <= row_counts[r] and cols[c] <= col_counts[c] for r, c in boat):
+                boats.append(boat)
+                covered.update(boat)
+                if len(boat) == 1:
                     rec(s_left - 1, d_left)
                 else:
                     rec(s_left, d_left - 1)
-                covered.difference_update(piece)
-                pieces.pop()
-            for r, c in piece:
+                covered.difference_update(boat)
+                boats.pop()
+            for r, c in boat:
                 rows[r] -= 1
                 cols[c] -= 1
         claimed[i] = False
 
-    rec(singles, doubles)
+    rec(dinghies, longboats)
     return found, nodes
 
 
-def random_puzzle(singles, doubles, rng):
-    """Places pieces that do not touch, then one tree beside each piece."""
+def random_puzzle(dinghies, longboats, rng):
+    """Places boats that do not touch, then one buoy beside each boat."""
     covered = set()
-    pieces = []
-    for size in [2] * doubles + [1] * singles:
+    boats = []
+    for size in [2] * longboats + [1] * dinghies:
         options = []
         for r in range(N):
             for c in range(N):
@@ -122,31 +122,31 @@ def random_puzzle(singles, doubles, rng):
                         options.append(shape)
         if not options:
             return None
-        piece = rng.choice(options)
-        pieces.append(piece)
-        covered.update(piece)
-    trees = set()
-    for piece in pieces:
-        spots = {n for cell in piece for n in neighbors4(cell)} - covered - trees
+        boat = rng.choice(options)
+        boats.append(boat)
+        covered.update(boat)
+    buoys = set()
+    for boat in boats:
+        spots = {n for cell in boat for n in neighbors4(cell)} - covered - buoys
         if not spots:
             return None
-        trees.add(rng.choice(sorted(spots)))
-    return trees, pieces
+        buoys.add(rng.choice(sorted(spots)))
+    return buoys, boats
 
 
-def render(trees, pieces):
+def render(buoys, boats):
     grid = [["."] * N for _ in range(N)]
-    for r, c in trees:
-        grid[r][c] = "T"
+    for r, c in buoys:
+        grid[r][c] = "O"
     letters = iter("AB")
-    for piece in pieces:
-        mark = "1" if len(piece) == 1 else next(letters)
-        for r, c in piece:
+    for boat in boats:
+        mark = "1" if len(boat) == 1 else next(letters)
+        for r, c in boat:
             grid[r][c] = mark
     return ["".join(row) for row in grid]
 
 
-# (singles, doubles) per level: singles only first, then doubles. Trees = pieces <= 7.
+# (dinghies, longboats) per level: dinghies only first, then longboats. Buoys = boats <= 7.
 PLAN = [(3, 0), (4, 0), (5, 0), (6, 0), (3, 1), (4, 1), (5, 1), (6, 1), (4, 2), (5, 2)]
 
 
@@ -161,15 +161,15 @@ def main():
             p = random_puzzle(*kit, rng)
             if not p:
                 continue
-            trees, pieces = p
-            clues = counts(pieces)
-            found, _ = solve(trees, *kit, *clues)
+            buoys, boats = p
+            clues = counts(boats)
+            found, _ = solve(buoys, *kit, *clues)
             if len(found) != 1:
                 continue
-            # Difficulty: how many placements the trees alone allow, which is how
+            # Difficulty: how many placements the buoys alone allow, which is how
             # much the player must narrow down with the counts.
-            _, nodes = solve(trees, *kit, [2 * N] * N, [2 * N] * N, limit=10**9)
-            pool.append((nodes, render(trees, pieces)))
+            _, nodes = solve(buoys, *kit, [2 * N] * N, [2 * N] * N, limit=10**9)
+            pool.append((nodes, render(buoys, boats)))
         pool.sort()
         candidates[kit] = pool
         print(f"// kit {kit}: {len(pool)} unique puzzles in {tries} tries", file=sys.stderr)

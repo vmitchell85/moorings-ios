@@ -2,7 +2,6 @@ import SwiftUI
 
 struct GameView: View {
     @Environment(ProgressStore.self) private var progress
-    @AppStorage("showCounts") private var showCounts = true
     @AppStorage("showMistakes") private var showMistakes = true
     @State private var game: Game?
     @State private var showSettings = false
@@ -11,7 +10,7 @@ struct GameView: View {
 
     var body: some View {
         ZStack {
-            SnowBackground()
+            WaterBackground()
             if let game {
                 content(game)
             }
@@ -37,8 +36,8 @@ struct GameView: View {
 
     private func content(_ game: Game) -> some View {
         VStack(spacing: 16) {
-            PieceTray(game: game)
-            BoardView(game: game, showCounts: showCounts, showMistakes: showMistakes)
+            Dock(game: game)
+            BoardView(game: game, showMistakes: showMistakes)
             if game.isSolved {
                 WinCard(isLast: level.number == Levels.all.count) {
                     path = [level.number + 1]
@@ -49,7 +48,7 @@ struct GameView: View {
             } else {
                 Text(hint(game))
                     .font(.footnote)
-                    .foregroundStyle(Theme.frost.opacity(0.75))
+                    .foregroundStyle(Theme.water.opacity(0.75))
                     .frame(height: 18)
                 buttons(game)
             }
@@ -62,11 +61,11 @@ struct GameView: View {
     private func buttons(_ game: Game) -> some View {
         HStack(spacing: 14) {
             Button { game.undo() } label: { Label("Undo", systemImage: "arrow.uturn.backward") }
-                .buttonStyle(FestiveButtonStyle(color: Theme.pine))
+                .buttonStyle(HarborButtonStyle())
                 .disabled(!game.canUndo)
                 .opacity(game.canUndo ? 1 : 0.5)
             Button { game.reset() } label: { Label("Reset", systemImage: "arrow.counterclockwise") }
-                .buttonStyle(FestiveButtonStyle())
+                .buttonStyle(HarborButtonStyle(color: Theme.coral))
                 .disabled(game.board.isEmpty)
                 .opacity(game.board.isEmpty ? 0.5 : 1)
         }
@@ -74,30 +73,30 @@ struct GameView: View {
 
     private func hint(_ game: Game) -> String {
         switch game.tool {
-        case .single: "Tap a square to place a star. Tap a star to remove it."
-        case .double: game.pendingDouble == nil ? "Tap two side-by-side squares for a double star."
-                                                : "Now tap a square beside the glowing one."
+        case .dinghy: "Tap a square to moor a dinghy. Tap a boat to remove it."
+        case .longboat: game.pendingLongboat == nil ? "Tap two side-by-side squares for a longboat."
+                                                    : "Now tap a square beside the marked one."
         case .dot: "Tap squares to mark them empty."
         }
     }
 }
 
-/// The level's pieces, which double as the tool picker.
-private struct PieceTray: View {
+/// The level's boats, which double as the tool picker.
+private struct Dock: View {
     let game: Game
 
     var body: some View {
         HStack(spacing: 10) {
-            item(.single, placed: game.placedSingles, total: game.level.singles, label: "Single stars") {
-                StarGlyph(size: 26)
+            item(.dinghy, placed: game.placedDinghies, total: game.level.dinghies, label: "Dinghies") {
+                BoatGlyph(width: 16, length: 26)
             }
-            if game.level.doubles > 0 {
-                item(.double, placed: game.placedDoubles, total: game.level.doubles, label: "Double stars") {
-                    DoubleStarGlyph(size: 16)
+            if game.level.longboats > 0 {
+                item(.longboat, placed: game.placedLongboats, total: game.level.longboats, label: "Longboats") {
+                    BoatGlyph(width: 15, length: 40, horizontal: true, seats: 3)
                 }
             }
             item(.dot, placed: nil, total: nil, label: "Dot") {
-                Circle().fill(Theme.frost.opacity(0.8)).frame(width: 10, height: 10).frame(width: 26, height: 26)
+                Circle().fill(Theme.water.opacity(0.8)).frame(width: 10, height: 10).frame(width: 26, height: 26)
             }
         }
     }
@@ -111,13 +110,13 @@ private struct PieceTray: View {
                 if let placed, let total {
                     Text("\(placed)/\(total)")
                         .font(.headline.monospacedDigit())
-                        .foregroundStyle(placed > total ? Theme.berry : placed == total ? Theme.gold : Theme.snow)
+                        .foregroundStyle(placed > total ? Theme.coral : placed == total ? Theme.amber : Theme.foam)
                 }
             }
             .padding(.horizontal, 14)
             .frame(height: 44)
             .background(Capsule().fill(selected ? .white.opacity(0.2) : .white.opacity(0.07)))
-            .overlay(Capsule().strokeBorder(selected ? Theme.gold : .white.opacity(0.12), lineWidth: selected ? 2 : 1))
+            .overlay(Capsule().strokeBorder(selected ? Theme.amber : .white.opacity(0.12), lineWidth: selected ? 2 : 1))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(total.map { "\(label), \(placed ?? 0) of \($0) placed" } ?? label)
@@ -127,40 +126,36 @@ private struct PieceTray: View {
 
 private struct BoardView: View {
     let game: Game
-    let showCounts: Bool
     let showMistakes: Bool
     private let gap: CGFloat = 4
-    /// Padding inside the board's frame; the counts use it to line up with the cells.
+    /// Padding inside the board's frame; the counts use it to line up with the squares.
     private let inset: CGFloat = 8
+    private let labels: CGFloat = 28
 
     var body: some View {
         GeometryReader { geo in
-            let labels: CGFloat = showCounts ? 28 : 0
             let side = min(geo.size.width - labels, geo.size.height - labels)
             let cell = (side - 2 * inset - gap * CGFloat(Board.size - 1)) / CGFloat(Board.size)
+            let covered = game.coveredCounts
             VStack(spacing: gap) {
-                if showCounts {
+                HStack(spacing: gap) {
+                    Color.clear.frame(width: labels - gap, height: labels - gap)
                     HStack(spacing: gap) {
-                        Color.clear.frame(width: labels - gap, height: labels - gap)
-                        HStack(spacing: gap) {
-                            ForEach(0..<Board.size, id: \.self) { c in
-                                CountChip(target: game.level.colCounts[c], covered: game.coveredInColumn(c))
-                                    .frame(width: cell, height: labels - gap)
-                            }
+                        ForEach(0..<Board.size, id: \.self) { c in
+                            CountChip(target: game.level.colCounts[c], covered: covered.cols[c])
+                                .frame(width: cell, height: labels - gap)
                         }
-                        .padding(.horizontal, inset)
                     }
+                    .padding(.horizontal, inset)
                 }
                 HStack(spacing: gap) {
-                    if showCounts {
-                        VStack(spacing: gap) {
-                            ForEach(0..<Board.size, id: \.self) { r in
-                                CountChip(target: game.level.rowCounts[r], covered: game.coveredInRow(r))
-                                    .frame(width: labels - gap, height: cell)
-                            }
+                    VStack(spacing: gap) {
+                        ForEach(0..<Board.size, id: \.self) { r in
+                            CountChip(target: game.level.rowCounts[r], covered: covered.rows[r])
+                                .frame(width: labels - gap, height: cell)
                         }
-                        .padding(.vertical, inset)
                     }
+                    .padding(.vertical, inset)
                     grid(cell: cell)
                 }
             }
@@ -176,10 +171,10 @@ private struct BoardView: View {
                 HStack(spacing: gap) {
                     ForEach(0..<Board.size, id: \.self) { c in
                         let pos = Cell(row: r, col: c)
-                        let piece = game.board.piece(at: pos)
-                        CellView(isTree: game.level.trees.contains(pos), piece: piece,
-                                 hasDot: game.board.dots.contains(pos), isPending: game.pendingDouble == pos,
-                                 isConflict: piece.map(conflicts.contains) ?? false, size: cell)
+                        let boat = game.board.boat(at: pos)
+                        CellView(isBuoy: game.level.buoys.contains(pos), boat: boat,
+                                 hasDot: game.board.dots.contains(pos), isPending: game.pendingLongboat == pos,
+                                 isConflict: boat.map(conflicts.contains) ?? false, size: cell)
                             .onTapGesture { withAnimation(.spring(duration: 0.25)) { game.tap(pos) } }
                             .accessibilityIdentifier("cell-\(r)-\(c)")
                     }
@@ -188,31 +183,26 @@ private struct BoardView: View {
         }
         .padding(inset)
         .overlay(alignment: .topLeading) {
-            // Each double star is one tile spanning its two cells.
-            ForEach(Array(game.board.pieces.filter(\.isDouble)), id: \.self) { piece in
-                let first = piece.cells[0], vertical = piece.cells[0].col == piece.cells[1].col
-                let color = conflicts.contains(piece) ? Theme.berry : Theme.gold
-                RoundedRectangle(cornerRadius: cell * 0.22)
-                    .strokeBorder(color, lineWidth: 3)
-                    .background {
-                        // Bridge the gap between the two cells so the piece reads as one tile.
-                        Rectangle().fill(color)
-                            .frame(width: vertical ? cell * 0.6 : gap, height: vertical ? gap : cell * 0.6)
-                    }
-                    .frame(width: vertical ? cell : 2 * cell + gap, height: vertical ? 2 * cell + gap : cell)
+            // Each longboat is one hull spanning its two squares.
+            ForEach(Array(game.board.boats.filter(\.isLong)), id: \.self) { boat in
+                let first = boat.cells[0], vertical = boat.isVertical
+                let span = 2 * cell + gap
+                BoatGlyph(width: cell * 0.62, length: span - cell * 0.14, horizontal: !vertical, seats: 3,
+                          hull: conflicts.contains(boat) ? Theme.coral : Theme.amber)
+                    .frame(width: vertical ? cell : span, height: vertical ? span : cell)
                     .offset(x: inset + CGFloat(first.col) * (cell + gap), y: inset + CGFloat(first.row) * (cell + gap))
                     .allowsHitTesting(false)
-                    .transition(.opacity)
+                    .transition(.scale.combined(with: .opacity))
             }
         }
-        .background(RoundedRectangle(cornerRadius: 16).fill(Theme.berry.opacity(0.85)))
-        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.gold.opacity(0.7), lineWidth: 2))
+        .background(RoundedRectangle(cornerRadius: 16).fill(Theme.deep))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(Theme.teal, lineWidth: 2))
     }
 }
 
 private struct CellView: View {
-    let isTree: Bool
-    let piece: Piece?
+    let isBuoy: Bool
+    let boat: Boat?
     let hasDot: Bool
     let isPending: Bool
     let isConflict: Bool
@@ -221,26 +211,24 @@ private struct CellView: View {
     var body: some View {
         ZStack {
             RoundedRectangle(cornerRadius: size * 0.18)
-                .fill(isConflict ? Color(red: 1, green: 0.84, blue: 0.84)
-                      : piece?.isDouble == true ? Color(red: 1, green: 0.95, blue: 0.82)
-                      : isTree ? Theme.frost : Theme.snow)
+                .fill(isConflict ? Color(red: 1, green: 0.85, blue: 0.82) : isBuoy ? Theme.shallows : Theme.water)
             if isPending {
                 RoundedRectangle(cornerRadius: size * 0.18)
-                    .strokeBorder(Theme.gold, style: StrokeStyle(lineWidth: 3, dash: [6, 4]))
-                StarGlyph(size: size * 0.6, color: Theme.gold.opacity(0.5))
+                    .strokeBorder(Theme.amber, style: StrokeStyle(lineWidth: 3, dash: [6, 4]))
+                BoatGlyph(width: size * 0.36, length: size * 0.6, hull: Theme.amber.opacity(0.45))
             }
-            if isTree {
-                TreeGlyph(size: size)
-            } else if piece != nil {
-                StarGlyph(size: size * 0.9, color: isConflict ? Theme.berry : Theme.gold)
+            if isBuoy {
+                BuoyGlyph(size: size)
+            } else if let boat, !boat.isLong {
+                BoatGlyph(width: size * 0.56, length: size * 0.86, hull: isConflict ? Theme.coral : Theme.amber)
                     .transition(.scale)
-            } else if hasDot {
-                Circle().fill(Color.gray.opacity(0.55)).frame(width: size * 0.18)
+            } else if boat == nil, hasDot {
+                Circle().fill(Theme.teal.opacity(0.6)).frame(width: size * 0.18)
             }
         }
         .frame(width: size, height: size)
         .contentShape(Rectangle())
-        .accessibilityLabel(isTree ? "Tree" : piece?.isDouble == true ? "Double star" : piece != nil ? "Star"
+        .accessibilityLabel(isBuoy ? "Buoy" : boat?.isLong == true ? "Longboat" : boat != nil ? "Dinghy"
                             : hasDot ? "Dot" : "Empty")
     }
 }
@@ -252,11 +240,11 @@ private struct CountChip: View {
     var body: some View {
         Text("\(target)")
             .font(.subheadline.weight(.bold).monospacedDigit())
-            .foregroundStyle(covered > target ? Theme.berry : covered == target ? Theme.night : Theme.snow)
+            .foregroundStyle(covered > target ? .white : covered == target ? Theme.navy : Theme.foam)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(
                 RoundedRectangle(cornerRadius: 6)
-                    .fill(covered > target ? Theme.snow : covered == target ? Theme.gold : .white.opacity(0.12))
+                    .fill(covered > target ? Theme.coral : covered == target ? Theme.amber : .white.opacity(0.12))
             )
     }
 }
@@ -265,36 +253,37 @@ private struct WinCard: View {
     let isLast: Bool
     let onNext: () -> Void
     let onLevels: () -> Void
-    @State private var glow = false
+    @State private var bob = false
 
     var body: some View {
         VStack(spacing: 14) {
-            HStack(spacing: 6) {
+            HStack(spacing: 14) {
                 ForEach(0..<3) { i in
-                    StarGlyph(size: i == 1 ? 52 : 38)
-                        .rotationEffect(.degrees(glow ? 12 : -12))
-                        .animation(.easeInOut(duration: 0.9).repeatForever().delay(Double(i) * 0.15), value: glow)
+                    BoatGlyph(width: 22, length: i == 1 ? 46 : 36, seats: i == 1 ? 2 : 1)
+                        .offset(y: bob ? -4 : 4)
+                        .rotationEffect(.degrees(bob ? 6 : -6))
+                        .animation(.easeInOut(duration: 1.1).repeatForever().delay(Double(i) * 0.2), value: bob)
                 }
             }
-            Text(isLast ? "All trees topped!" : "Level solved!")
+            Text(isLast ? "Harbor complete!" : "All moored!")
                 .font(.system(size: 30, weight: .heavy, design: .rounded))
-            Text(isLast ? "Merry Christmas! You solved every level." : "Every tree has its star.")
+            Text(isLast ? "You solved every level." : "Every buoy has its boat.")
                 .font(.subheadline)
-                .foregroundStyle(Theme.frost.opacity(0.85))
+                .foregroundStyle(Theme.water.opacity(0.85))
             HStack(spacing: 12) {
-                Button("Levels", action: onLevels).buttonStyle(FestiveButtonStyle(color: Theme.pine))
+                Button("Levels", action: onLevels).buttonStyle(HarborButtonStyle())
                 if !isLast {
-                    Button("Next Level", action: onNext).buttonStyle(FestiveButtonStyle())
+                    Button("Next Level", action: onNext).buttonStyle(HarborButtonStyle(color: Theme.coral))
                 }
             }
             .padding(.top, 4)
         }
-        .foregroundStyle(Theme.snow)
+        .foregroundStyle(Theme.foam)
         .frame(maxWidth: .infinity)
         .padding(.vertical, 22)
-        .background(RoundedRectangle(cornerRadius: 26).fill(Theme.night.opacity(0.95)))
-        .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Theme.gold, lineWidth: 2))
-        .shadow(color: Theme.gold.opacity(0.35), radius: 24)
-        .onAppear { glow = true }
+        .background(RoundedRectangle(cornerRadius: 26).fill(Theme.navy.opacity(0.95)))
+        .overlay(RoundedRectangle(cornerRadius: 26).strokeBorder(Theme.amber, lineWidth: 2))
+        .shadow(color: Theme.amber.opacity(0.3), radius: 24)
+        .onAppear { bob = true }
     }
 }

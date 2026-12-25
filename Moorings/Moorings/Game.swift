@@ -3,12 +3,12 @@ import Observation
 
 /// What the player has put on a level's board.
 struct BoardState: Codable, Equatable {
-    var pieces: Set<Piece> = []
+    var boats: Set<Boat> = []
     var dots: Set<Cell> = []
 
-    var isEmpty: Bool { pieces.isEmpty && dots.isEmpty }
+    var isEmpty: Bool { boats.isEmpty && dots.isEmpty }
 
-    func piece(at cell: Cell) -> Piece? { pieces.first { $0.cells.contains(cell) } }
+    func boat(at cell: Cell) -> Boat? { boats.first { $0.cells.contains(cell) } }
 }
 
 /// Saved progress: which levels are solved and each level's board in progress.
@@ -58,7 +58,7 @@ final class ProgressStore {
 }
 
 enum Tool {
-    case single, double, dot
+    case dinghy, longboat, dot
 }
 
 /// One level being played.
@@ -66,9 +66,9 @@ enum Tool {
 final class Game {
     let level: Level
     private(set) var board: BoardState
-    var tool: Tool = .single { didSet { pendingDouble = nil } }
-    /// First cell of a double star the player is placing; the next tap beside it completes it.
-    private(set) var pendingDouble: Cell?
+    var tool: Tool = .dinghy { didSet { pendingLongboat = nil } }
+    /// First square of a longboat the player is placing; the next tap beside it completes it.
+    private(set) var pendingLongboat: Cell?
     private var history: [BoardState] = []
     private let progress: ProgressStore
 
@@ -79,55 +79,54 @@ final class Game {
     }
 
     var canUndo: Bool { !history.isEmpty }
-    var isSolved: Bool { Solver.isSolved(level, pieces: board.pieces) }
-    var placedSingles: Int { board.pieces.filter { !$0.isDouble }.count }
-    var placedDoubles: Int { board.pieces.filter(\.isDouble).count }
+    var isSolved: Bool { Solver.isSolved(level, boats: board.boats) }
+    var placedDinghies: Int { board.boats.filter { !$0.isLong }.count }
+    var placedLongboats: Int { board.boats.filter(\.isLong).count }
 
-    /// Tapping a piece removes it. On an empty cell, the single tool places a star, the dot
-    /// tool toggles a dot, and the double tool takes two taps on side-by-side cells.
+    /// Tapping a boat removes it. On an empty square, the dinghy tool places a dinghy, the dot
+    /// tool toggles a dot, and the longboat tool takes two taps on side-by-side squares.
     func tap(_ cell: Cell) {
-        guard !level.trees.contains(cell), !isSolved else { return }
-        if let piece = board.piece(at: cell) {
-            pendingDouble = nil
-            apply { $0.pieces.remove(piece) }
+        guard !level.buoys.contains(cell), !isSolved else { return }
+        if let boat = board.boat(at: cell) {
+            pendingLongboat = nil
+            apply { $0.boats.remove(boat) }
             return
         }
         switch tool {
-        case .single:
-            apply { $0.dots.remove(cell); $0.pieces.insert(Piece(cell)) }
+        case .dinghy:
+            apply { $0.dots.remove(cell); $0.boats.insert(Boat(cell)) }
         case .dot:
             apply { if $0.dots.remove(cell) == nil { $0.dots.insert(cell) } }
-        case .double:
-            if let first = pendingDouble, first.isBeside(cell) {
-                pendingDouble = nil
-                apply { $0.dots.subtract([first, cell]); $0.pieces.insert(Piece(first, cell)) }
+        case .longboat:
+            if let first = pendingLongboat, first.isBeside(cell) {
+                pendingLongboat = nil
+                apply { $0.dots.subtract([first, cell]); $0.boats.insert(Boat(first, cell)) }
             } else {
-                pendingDouble = pendingDouble == cell ? nil : cell
+                pendingLongboat = pendingLongboat == cell ? nil : cell
             }
         }
     }
 
     func undo() {
         guard let previous = history.popLast() else { return }
-        pendingDouble = nil
+        pendingLongboat = nil
         board = previous
         progress.save(board, for: level)
     }
 
     func reset() {
         guard !board.isEmpty else { return }
-        pendingDouble = nil
+        pendingLongboat = nil
         apply { $0 = BoardState() }
     }
 
-    /// Pieces that break a rule on their own: touching another piece, or with no tree beside them.
-    var conflicts: Set<Piece> {
-        Solver.touchingPieces(board.pieces)
-            .union(board.pieces.filter { piece in !level.trees.contains(where: piece.isBeside) })
+    /// Boats that break a rule on their own: touching another boat, or with no buoy beside them.
+    var conflicts: Set<Boat> {
+        Solver.touchingBoats(board.boats)
+            .union(board.boats.filter { boat in !level.buoys.contains(where: boat.isBeside) })
     }
 
-    func coveredInRow(_ row: Int) -> Int { board.pieces.flatMap(\.cells).filter { $0.row == row }.count }
-    func coveredInColumn(_ col: Int) -> Int { board.pieces.flatMap(\.cells).filter { $0.col == col }.count }
+    var coveredCounts: (rows: [Int], cols: [Int]) { Solver.counts(board.boats) }
 
     private func apply(_ change: (inout BoardState) -> Void) {
         var next = board
@@ -141,36 +140,32 @@ final class Game {
 
     #if DEBUG
     /// Screenshot hook: `-demo solved` places the solution; `-demo partial` places two
-    /// solution pieces, one piece touching them, a dot, and a half-placed double.
+    /// solution dinghies, one boat touching them, a dot, and a half-placed longboat.
     func applyDemo(_ demo: String?) {
         let solution = level.solution.sorted { $0.cells[0] < $1.cells[0] }
         switch demo {
         case "solved":
-            apply { $0 = BoardState(pieces: level.solution) }
+            apply { $0 = BoardState(boats: level.solution) }
         case "partial":
             apply { state in
-                state.pieces = Set(solution.filter { !$0.isDouble }.prefix(2))
-                let anchor = state.pieces.flatMap(\.cells).sorted()[0]
-                if let near = Cell.all.first(where: { anchor.touches($0) && !level.trees.contains($0) && state.piece(at: $0) == nil }) {
-                    state.pieces.insert(Piece(near))
+                state.boats = Set(solution.filter { !$0.isLong }.prefix(2))
+                let anchor = state.boats.flatMap(\.cells).sorted()[0]
+                if let near = Cell.all.first(where: { anchor.touches($0) && !level.buoys.contains($0) && state.boat(at: $0) == nil }) {
+                    state.boats.insert(Boat(near))
                 }
                 if let far = Cell.all.reversed().first(where: { cell in
-                    !level.trees.contains(cell) && !state.pieces.contains { $0.touches(Piece(cell)) }
+                    !level.buoys.contains(cell) && !state.boats.contains { $0.touches(Boat(cell)) }
                 }) {
                     state.dots.insert(far)
                 }
             }
-            if let double = solution.first(where: \.isDouble) {
-                tool = .double
-                tap(double.cells[0])
+            if let long = solution.first(where: \.isLong) {
+                tool = .longboat
+                tap(long.cells[0])
             }
         default:
             break
         }
     }
     #endif
-}
-
-extension Cell {
-    static let all: [Cell] = (0..<Board.size).flatMap { r in (0..<Board.size).map { Cell(row: r, col: $0) } }
 }

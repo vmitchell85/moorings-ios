@@ -9,7 +9,7 @@ struct LevelSelectView: View {
 
     var body: some View {
         ZStack {
-            SnowBackground()
+            WaterBackground()
             ScrollView {
                 VStack(spacing: 22) {
                     header
@@ -38,18 +38,18 @@ struct LevelSelectView: View {
     }
 
     private var header: some View {
-        VStack(spacing: 6) {
-            HStack(spacing: 10) {
-                StarGlyph(size: 34)
-                TreeGlyph(size: 44)
-                DoubleStarGlyph(size: 24)
+        VStack(spacing: 8) {
+            HStack(spacing: 12) {
+                BuoyGlyph(size: 48)
+                BoatGlyph(width: 26, length: 40)
+                BoatGlyph(width: 26, length: 72, horizontal: true, seats: 3)
             }
-            Text("Tree Toppers")
-                .font(.system(size: 40, weight: .heavy, design: .rounded))
-                .foregroundStyle(Theme.snow)
-            Text("Crown every tree with a star")
+            Text("Moorings")
+                .font(.system(size: 42, weight: .heavy, design: .rounded))
+                .foregroundStyle(Theme.foam)
+            Text("Tie every boat to its buoy")
                 .font(.subheadline)
-                .foregroundStyle(Theme.frost.opacity(0.8))
+                .foregroundStyle(Theme.water.opacity(0.75))
         }
     }
 
@@ -61,14 +61,14 @@ struct LevelSelectView: View {
                 Spacer()
                 Text("\(solved) of \(Levels.all.count) solved")
                     .font(.subheadline.monospacedDigit())
-                    .foregroundStyle(Theme.gold)
+                    .foregroundStyle(Theme.amber)
             }
             ProgressView(value: Double(solved), total: Double(Levels.all.count))
-                .tint(Theme.gold)
+                .tint(Theme.amber)
         }
-        .foregroundStyle(Theme.snow)
+        .foregroundStyle(Theme.foam)
         .padding(16)
-        .background(.white.opacity(0.08), in: RoundedRectangle(cornerRadius: 18))
+        .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 18))
         .overlay(RoundedRectangle(cornerRadius: 18).strokeBorder(.white.opacity(0.12)))
     }
 
@@ -82,9 +82,9 @@ struct LevelSelectView: View {
                     .font(.system(size: 30, weight: .bold, design: .rounded))
                 Group {
                     if solved {
-                        Image(systemName: "star.fill").foregroundStyle(Theme.gold)
+                        Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.amber)
                     } else if unlocked {
-                        Text("\(level.trees.count) trees").font(.caption2.weight(.semibold))
+                        Text("\(level.buoys.count) buoys").font(.caption2.weight(.semibold))
                     } else {
                         Image(systemName: "lock.fill")
                     }
@@ -92,16 +92,16 @@ struct LevelSelectView: View {
                 .font(.caption)
                 .frame(height: 16)
             }
-            .foregroundStyle(unlocked ? Theme.snow : Theme.snow.opacity(0.4))
+            .foregroundStyle(unlocked ? Theme.foam : Theme.foam.opacity(0.4))
             .frame(maxWidth: .infinity)
             .frame(height: 92)
             .background(
                 RoundedRectangle(cornerRadius: 18)
-                    .fill(solved ? Theme.pine : unlocked ? Theme.berry : Color.white.opacity(0.06))
+                    .fill(solved ? Theme.deep : unlocked ? Theme.teal : Color.white.opacity(0.06))
             )
             .overlay(
                 RoundedRectangle(cornerRadius: 18)
-                    .strokeBorder(solved ? Theme.gold : .white.opacity(0.15), lineWidth: solved ? 2 : 1)
+                    .strokeBorder(solved ? Theme.amber : .white.opacity(0.15), lineWidth: solved ? 2 : 1)
             )
         }
         .disabled(!unlocked)

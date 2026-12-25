@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct TreeToppersApp: App {
+struct MooringsApp: App {
     @State private var progress = ProgressStore()
 
     var body: some Scene {
@@ -24,7 +24,7 @@ struct ContentView: View {
                         .id(number)
                 }
         }
-        .tint(Theme.gold)
+        .tint(Theme.amber)
         #if DEBUG
         .onAppear {
             // Screenshot hook: `-openLevel 3` launches straight into level 3.

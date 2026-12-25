@@ -9,15 +9,15 @@ final class PlayTests: XCTestCase {
         app.buttons["Level 1"].tap()
         let cell = { (r: Int, c: Int) in app.descendants(matching: .any)["cell-\(r)-\(c)"] }
 
-        // Level 1 solution: singles at (2,1), (3,3), (5,2).
+        // Level 1 solution: dinghies at (2,1), (3,3), (5,2).
         cell(2, 1).tap()
         cell(3, 3).tap()
         cell(3, 4).tap() // wrong: touches (3,3)
-        XCTAssertFalse(app.staticTexts["Level solved!"].exists)
+        XCTAssertFalse(app.staticTexts["All moored!"].exists)
         app.buttons["Undo"].tap()
         cell(5, 2).tap()
 
-        XCTAssertTrue(app.staticTexts["Level solved!"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["All moored!"].waitForExistence(timeout: 3))
         app.buttons["Levels"].tap()
         XCTAssertTrue(app.buttons["Level 1, solved"].waitForExistence(timeout: 3))
         XCTAssertTrue(app.buttons["Level 2"].isEnabled)

@@ -1,4 +1,4 @@
-name: TreeToppers
+name: Moorings
 options:
   bundleIdPrefix: com.example
   deploymentTarget:
@@ -9,43 +9,43 @@ settings:
     MARKETING_VERSION: "1.0"
     CURRENT_PROJECT_VERSION: "1"
 targets:
-  TreeToppers:
+  Moorings:
     type: application
     platform: iOS
-    sources: [TreeToppers]
+    sources: [Moorings]
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.example.treetoppers
+        PRODUCT_BUNDLE_IDENTIFIER: com.example.moorings
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Tree Toppers
+        INFOPLIST_KEY_CFBundleDisplayName: Moorings
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         TARGETED_DEVICE_FAMILY: "1"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-  TreeToppersTests:
+  MooringsTests:
     type: bundle.unit-test
     platform: iOS
-    sources: [TreeToppersTests]
+    sources: [MooringsTests]
     dependencies:
-      - target: TreeToppers
+      - target: Moorings
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
-  TreeToppersUITests:
+  MooringsUITests:
     type: bundle.ui-testing
     platform: iOS
-    sources: [TreeToppersUITests]
+    sources: [MooringsUITests]
     dependencies:
-      - target: TreeToppers
+      - target: Moorings
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
 schemes:
-  TreeToppers:
+  Moorings:
     build:
       targets:
-        TreeToppers: all
-        TreeToppersTests: [test]
-        TreeToppersUITests: [test]
+        Moorings: all
+        MooringsTests: [test]
+        MooringsUITests: [test]
     test:
-      targets: [TreeToppersTests, TreeToppersUITests]
+      targets: [MooringsTests, MooringsUITests]
