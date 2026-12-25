@@ -238,15 +238,22 @@ private struct BoardView: View {
         }
         .padding(inset)
         .overlay(alignment: .topLeading) {
-            // Each longboat is one piece spanning its two squares.
-            ForEach(Array(game.board.boats.filter(\.isLong)), id: \.self) { boat in
-                let first = boat.cells[0], vertical = boat.isVertical
-                let span = 2 * cell + gap
-                Piece.double(length: span, thickness: cell, vertical: vertical,
-                             variant: variant(first), mistake: conflicts.contains(boat))
-                    .offset(x: inset + CGFloat(first.col) * (cell + gap), y: inset + CGFloat(first.row) * (cell + gap))
-                    .allowsHitTesting(false)
-                    .transition(.scale.combined(with: .opacity))
+            // Each longboat is one piece spanning its two squares. The ZStack keeps every piece
+            // pinned to the top-left before its offset; the overlay alone centers them in a shared box.
+            ZStack(alignment: .topLeading) {
+                ForEach(Array(game.board.boats.filter(\.isLong)), id: \.self) { boat in
+                    let first = boat.cells[0], vertical = boat.isVertical
+                    let span = 2 * cell + gap
+                    Piece.double(length: span, thickness: cell, vertical: vertical,
+                                 variant: variant(first), mistake: conflicts.contains(boat))
+                        .accessibilityElement()
+                        .accessibilityLabel(skin.text.double.one.capitalizedFirst)
+                        .accessibilityAddTraits(.isImage)
+                        .accessibilityIdentifier("double-\(first.row)-\(first.col)-\(vertical ? "down" : "across")")
+                        .offset(x: inset + CGFloat(first.col) * (cell + gap), y: inset + CGFloat(first.row) * (cell + gap))
+                        .allowsHitTesting(false)
+                        .transition(.scale.combined(with: .opacity))
+                }
             }
         }
         .background(RoundedRectangle(cornerRadius: 16).fill(skin.palette.board))
