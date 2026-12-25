@@ -4,6 +4,7 @@ struct GameView: View {
     @Environment(ProgressStore.self) private var progress
     @Environment(GameSession.self) private var session
     @Environment(\.skin) private var skin
+    @Environment(\.horizontalSizeClass) private var sizeClass
     @AppStorage("showMistakes") private var showMistakes = true
     @State private var game: Game?
     @State private var showSettings = false
@@ -51,6 +52,24 @@ struct GameView: View {
                 .frame(width: panel)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if sizeClass == .compact {
+            // Phones in portrait: the board on top, and the controls and dock pinned to the
+            // bottom edge, in thumb reach. A solved board swaps them for the taller win card,
+            // which can shrink the board a little on short phones.
+            let side = min(size.width - 2 * padding, size.height - (game.isSolved ? 320 : 250), 640)
+            VStack(spacing: 12) {
+                BoardView(game: game, showMistakes: showMistakes)
+                    .frame(width: max(side, 240), height: max(side, 240))
+                Spacer(minLength: 0)
+                controls(game)
+                    .frame(maxWidth: 520)
+                if !game.isSolved {
+                    Dock(game: game, vertical: false)
+                }
+            }
+            .padding(.top, 4)
+            .padding(.bottom, 8)
+            .frame(maxWidth: .infinity)
         } else {
             // Leave room under the board for the dock, hint, and buttons (or the win card).
             let side = min(size.width - 2 * padding, size.height - 300, 640)
