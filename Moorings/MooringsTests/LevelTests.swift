@@ -1,6 +1,10 @@
 import XCTest
 @testable import Moorings
 
+/// A small fixed board with three dinghies and a vertical longboat, so these tests don't
+/// depend on which boards the generator picks.
+let sampleLevel = Level(number: 5, solution: ["1O1...", "..O...", ".....1", ".....O", ".AO...", ".A...."])
+
 final class LevelTests: XCTestCase {
     func testEveryLevelHasExactlyOneSolution() {
         XCTAssertEqual(Levels.all.count, 300)
@@ -28,11 +32,10 @@ final class LevelTests: XCTestCase {
             XCTAssertEqual(entry.dinghies, level.dinghies, "level \(level.number)")
             XCTAssertEqual(entry.longboats, level.longboats, "level \(level.number)")
         }
-        // The first ten levels are the original ones, and difficulty never drops after them.
-        XCTAssertEqual(Levels.all[0].buoys, [Cell(row: 2, col: 0), Cell(row: 4, col: 2), Cell(row: 4, col: 3)])
-        XCTAssertEqual(file.levels[9].solution, [".1O.BB", "....O.", "O1....", "...OO1", "AA.1..", ".O..O1"])
-        let ramp = file.levels.dropFirst(9).map(\.difficulty)
+        // Difficulty never drops, so a lower-numbered level is never harder than a higher one.
+        let ramp = file.levels.map(\.difficulty)
         XCTAssertEqual(ramp, ramp.sorted())
+        XCTAssertLessThan(ramp[0], ramp[299])
     }
 
     func testCountsTallyCoveredSquares() {
@@ -43,9 +46,9 @@ final class LevelTests: XCTestCase {
     }
 
     func testBoardThatMissesTheCountsDoesNotWin() {
-        // Level 5 moors its longboat at (4,1)-(5,1). Shifting it to (5,2)-(5,3) still sits beside
-        // buoy (4,2) and touches nothing, but column 1 then shows 1 instead of 2.
-        let level = Levels.all[4]
+        // This board moors its longboat at (4,1)-(5,1). Shifting it to (5,2)-(5,3) still sits
+        // beside buoy (4,2) and touches nothing, but column 1 then shows 1 instead of 2.
+        let level = sampleLevel
         let shifted = Set(level.solution.filter { !$0.isLong }).union([Boat(Cell(row: 5, col: 2), Cell(row: 5, col: 3))])
         XCTAssertTrue(Solver.canPair(buoys: level.buoys.sorted(), boats: Array(shifted)))
         XCTAssertTrue(Solver.touchingBoats(shifted).isEmpty)
@@ -79,8 +82,8 @@ final class GameTests: XCTestCase {
 
     func testLongboatTakesTwoTapsOnSideBySideSquares() {
         let defaults = freshStore("GameTests")
-        // Level 5: buoys (0,1), (1,2), (3,5), (4,2); vertical longboat at (4,1)-(5,1).
-        let game = Game(level: Levels.all[4], progress: ProgressStore(defaults: defaults))
+        // Buoys (0,1), (1,2), (3,5), (4,2); vertical longboat at (4,1)-(5,1).
+        let game = Game(level: sampleLevel, progress: ProgressStore(defaults: defaults))
         game.tool = .longboat
         game.tap(Cell(row: 4, col: 1))
         XCTAssertEqual(game.pendingLongboat, Cell(row: 4, col: 1))
@@ -95,11 +98,11 @@ final class GameTests: XCTestCase {
         XCTAssertTrue(game.isSolved)
 
         // Progress survives a fresh store.
-        XCTAssertTrue(ProgressStore(defaults: defaults).solved.contains(5))
+        XCTAssertTrue(ProgressStore(defaults: defaults).solved.contains(sampleLevel.number))
     }
 
     func testTapRemovesBoatAndUndoRestoresIt() {
-        let game = Game(level: Levels.all[4], progress: ProgressStore(defaults: freshStore("GameTests2")))
+        let game = Game(level: sampleLevel, progress: ProgressStore(defaults: freshStore("GameTests2")))
         game.tool = .longboat
         game.tap(Cell(row: 4, col: 1))
         game.tap(Cell(row: 5, col: 1))

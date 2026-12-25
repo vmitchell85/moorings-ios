@@ -15,9 +15,9 @@ Rules (the app's Puzzle.swift implements the same rules), from the GiiKER board:
 Uniqueness is checked with the row/column counts as clues, as on the physical
 board: with 2-cell longboats, almost no board is unique without them.
 
-Levels 1-10 are a hand-tuned introduction (dinghies only, then longboats).
-Levels 11+ come from a large random pool, rated by how a player solves them
-(see rate()), and ordered so difficulty never drops.
+Every level comes from one large random pool, rated by how a player solves it
+(see rate() and beginner_solves()), and the levels are ordered so difficulty
+never drops: level 1 is the easiest board in the pool.
 
 Writes the levels as JSON to stdout. Both the iOS app and the web version load
 this file. In each level's "solution", "O" is a buoy, "1" a dinghy, and a pair
@@ -275,69 +275,98 @@ def unique_puzzle(kit, rng):
             return buoys, boats, clues
 
 
-# (dinghies, longboats) for levels 1-10: dinghies only first, then longboats. Buoys = boats <= 7.
-PLAN = [(3, 0), (4, 0), (5, 0), (6, 0), (3, 1), (4, 1), (5, 1), (6, 1), (4, 2), (5, 2)]
+def beginner_solves(buoys, rows, cols, solution_cells):
+    """Whether a new player solves a dinghy-only board with only the obvious moves:
+    - a row or column whose count is met (or is 0) has no more boats,
+    - no boat touches another, and every boat sits beside some buoy,
+    - a buoy with no boat beside it and one open square left gets a boat there,
+    - a row or column needing k more boats with exactly k open squares fills them.
+    """
+    boat, empty = set(), set(buoys)
+    for r in range(N):
+        for c in range(N):
+            if not any(n in buoys for n in neighbors4((r, c))):
+                empty.add((r, c))
 
-# Kits for levels 11+, with how many candidates to draw from each. Bigger kits
-# reach harder boards, so they get more draws.
-LATER_KITS = {(5, 0): 300, (6, 0): 400, (7, 0): 1500, (4, 1): 300, (5, 1): 800,
-              (6, 1): 3000, (3, 2): 500, (4, 2): 2000, (5, 2): 6000}
+    def line(i, axis):
+        return [(i, j) if axis == 0 else (j, i) for j in range(N)]
 
-
-def intro_levels(seed):
-    rng = random.Random(seed)
-    candidates = {}
-    for kit in sorted(set(PLAN)):
-        pool = []
-        tries = 0
-        while len(pool) < 80 and tries < 300000:
-            tries += 1
-            p = random_puzzle(*kit, rng)
-            if not p:
+    changed = True
+    while changed:
+        changed = False
+        for cell in [(r, c) for r in range(N) for c in range(N)]:
+            if cell not in boat and cell not in empty and any(touches(cell, b) for b in boat):
+                empty.add(cell)
+                changed = True
+        for axis, need in ((0, rows), (1, cols)):
+            for i in range(N):
+                cells = line(i, axis)
+                have = sum(c in boat for c in cells)
+                open_ = [c for c in cells if c not in boat and c not in empty]
+                if not open_:
+                    continue
+                if have == need[i]:
+                    empty.update(open_)
+                    changed = True
+                elif have + len(open_) == need[i]:
+                    boat.update(open_)
+                    changed = True
+        for buoy in buoys:
+            if any(n in boat for n in neighbors4(buoy)):
                 continue
-            buoys, boats = p
-            clues = counts(boats)
-            found, _ = solve(buoys, *kit, *clues)
-            if len(found) != 1:
-                continue
-            # How many placements the buoys alone allow.
-            _, nodes = solve(buoys, *kit, [2 * N] * N, [2 * N] * N, limit=10**9)
-            pool.append((nodes, render(buoys, boats)))
-        pool.sort()
-        candidates[kit] = pool
-    levels = []
-    for n, kit in enumerate(PLAN):
-        pool = candidates[kit]
-        frac = 0.2 + 0.75 * n / (len(PLAN) - 1)
-        levels.append(pool[min(len(pool) - 1, int(frac * len(pool)))][1])
-    return levels
+            open_ = [n for n in neighbors4(buoy) if n not in boat and n not in empty]
+            if len(open_) == 1:
+                boat.add(open_[0])
+                changed = True
+    return boat == solution_cells
 
 
-def later_levels(count, floor, seen, seed):
-    """`count` boards at least as hard as `floor`, easiest first."""
+# Kits in the pool, with how many candidates to draw from each. Bigger kits reach
+# harder boards, so they get more draws. Buoys = boats <= 7.
+KITS = {(3, 0): 400, (4, 0): 600, (5, 0): 800, (6, 0): 800, (7, 0): 1500,
+        (2, 1): 300, (3, 1): 500, (4, 1): 600, (5, 1): 1000, (6, 1): 3000,
+        (3, 2): 600, (4, 2): 2000, (5, 2): 6000}
+
+
+def rated(buoys, boats, kit, clues):
+    """Difficulty score. A dinghy-only board a beginner finishes with obvious moves
+    alone is as easy as its size, whatever the solver needed; one a beginner cannot
+    finish ranks at least a little above that."""
+    score = difficulty(buoys, *kit, *clues)
+    if kit[1] == 0:
+        plain = 1.5 * len(buoys)
+        if beginner_solves(buoys, *clues, {c for b in boats for c in b}):
+            return plain
+        return max(score, plain + 3)
+    return score
+
+
+def pick_levels(count, seed):
+    """`count` distinct boards, easiest first, with difficulty that never drops."""
     rng = random.Random(seed)
     pool = {}
-    for kit, draws in LATER_KITS.items():
+    for kit, draws in KITS.items():
         for _ in range(draws):
             buoys, boats, clues = unique_puzzle(kit, rng)
             rows = render(buoys, boats)
             key = canonical(rows)
-            score = difficulty(buoys, *kit, *clues)
-            if key not in seen and score >= floor and (key not in pool or pool[key][0] < score):
-                pool[key] = (score, rows)
-    ranked = sorted(pool.values())
-    print(f"// pool: {len(ranked)} distinct boards at difficulty {floor}+", file=sys.stderr)
-    if len(ranked) < count:
-        sys.exit(f"pool too small: {len(ranked)} < {count}")
-    # Each pick aims halfway between an even step through the ranking and an even
-    # step in difficulty, so the climb stays steady where boards are scarce.
-    top, picks, j = ranked[-1][0], [], -1
-    for i in range(count):
-        quantile = ranked[round(i * (len(ranked) - 1) / (count - 1))][0]
-        target = (quantile + floor + (top - floor) * i / (count - 1)) / 2
-        j = max(j + 1, next(k for k, (score, _) in enumerate(ranked) if score >= target))
-        j = min(j, len(ranked) - (count - i))
-        picks.append(ranked[j][1])
+            if key not in pool:
+                # Ties go to fewer buoys, then fewer longboats: less to place.
+                pool[key] = (rated(buoys, boats, kit, clues), len(buoys), kit[1], rows)
+    # Boards above 200 need long chains of guesses and feel like a wall, not a step.
+    ranked = [entry for entry in sorted(pool.values()) if entry[0] <= 200]
+    print(f"// pool: {len(ranked)} distinct boards", file=sys.stderr)
+    # Hard boards are rare, so the last eighth of the levels are the hardest boards in
+    # the pool, in order. The rest climb in even steps up to where that tail begins.
+    tail = count // 8
+    head = count - tail
+    low, top, picks, j = ranked[0][0], ranked[-tail][0], [], -1
+    for i in range(head):
+        target = low + (top - low) * i / head
+        j = max(j + 1, next(k for k, entry in enumerate(ranked) if entry[0] >= target))
+        j = min(j, len(ranked) - tail - (head - i))
+        picks.append(ranked[j][3])
+    picks += [entry[3] for entry in ranked[-tail:]]
     return picks
 
 
@@ -361,19 +390,17 @@ def level_json(number, rows):
         "longboats": longboats,
         "rowCounts": row_counts,
         "colCounts": col_counts,
-        "difficulty": difficulty(set(buoys), dinghies, longboats, row_counts, col_counts),
+        "difficulty": rated(set(buoys), [tuple(map(tuple, b)) for b in boats], (dinghies, longboats),
+                            (row_counts, col_counts)),
     }
 
 
 def main():
     count = int(sys.argv[1]) if len(sys.argv) > 1 else 300
     seed = int(sys.argv[2]) if len(sys.argv) > 2 else 2026
-    intro = intro_levels(seed)
-    levels = [level_json(n + 1, rows) for n, rows in enumerate(intro)]
-    later = later_levels(count - len(intro), levels[-1]["difficulty"], {canonical(r) for r in intro}, seed + 1)
-    levels += [level_json(len(intro) + n + 1, rows) for n, rows in enumerate(later)]
+    levels = [level_json(n + 1, rows) for n, rows in enumerate(pick_levels(count, seed))]
     json.dump({
-        "version": 1,
+        "version": 2,
         "size": N,
         "inventory": {"dinghies": 7, "longboats": 2},
         "legend": {"O": "buoy", "1": "dinghy", "A/B": "the two cells of one longboat", ".": "water"},
