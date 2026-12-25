@@ -57,6 +57,24 @@ final class ProgressStore {
     }
 }
 
+/// Keeps the open level's game alive while the layout around it changes, such as when a
+/// rotation or window resize swaps the phone stack for the sidebar layout, so undo history
+/// and a half-placed longboat survive.
+@Observable
+final class GameSession {
+    private var current: Game?
+
+    func game(for level: Level, progress: ProgressStore) -> Game {
+        if let current, current.level.number == level.number { return current }
+        let game = Game(level: level, progress: progress)
+        #if DEBUG
+        game.applyDemo(UserDefaults.standard.string(forKey: "demo"))
+        #endif
+        current = game
+        return game
+    }
+}
+
 enum Tool {
     case dinghy, longboat, dot
 }

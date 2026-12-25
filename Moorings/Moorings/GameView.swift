@@ -2,17 +2,22 @@ import SwiftUI
 
 struct GameView: View {
     @Environment(ProgressStore.self) private var progress
+    @Environment(GameSession.self) private var session
     @AppStorage("showMistakes") private var showMistakes = true
     @State private var game: Game?
     @State private var showSettings = false
     let level: Level
-    @Binding var path: [Int]
+    /// Opens the next level; nil on the last one.
+    let onNext: (() -> Void)?
+    let onLevels: () -> Void
 
     var body: some View {
         ZStack {
             WaterBackground()
             if let game {
-                content(game)
+                GeometryReader { geo in
+                    content(game, in: geo.size)
+                }
             }
         }
         .animation(.spring(duration: 0.4), value: game?.isSolved)
@@ -24,38 +29,58 @@ struct GameView: View {
         }
         .sheet(isPresented: $showSettings) { SettingsView() }
         .onAppear {
-            if game == nil {
-                let game = Game(level: level, progress: progress)
-                #if DEBUG
-                game.applyDemo(UserDefaults.standard.string(forKey: "demo"))
-                #endif
-                self.game = game
-            }
+            if game == nil { game = session.game(for: level, progress: progress) }
         }
     }
 
-    private func content(_ game: Game) -> some View {
-        VStack(spacing: 16) {
-            Dock(game: game)
-            BoardView(game: game, showMistakes: showMistakes)
-            if game.isSolved {
-                WinCard(isLast: level.number == Levels.all.count) {
-                    path = [level.number + 1]
-                } onLevels: {
-                    path = []
+    /// Wide spaces (landscape, iPad, an unfolded phone) put the board on the left and the
+    /// dock and controls in a column beside it; tall ones stack them under the board.
+    @ViewBuilder
+    private func content(_ game: Game, in size: CGSize) -> some View {
+        let panel: CGFloat = 280, padding: CGFloat = 16
+        if size.width - panel - 3 * padding >= size.height * 0.85 {
+            let side = min(size.height - 2 * padding, size.width - panel - 3 * padding, 720)
+            HStack(alignment: .center, spacing: padding) {
+                BoardView(game: game, showMistakes: showMistakes)
+                    .frame(width: side, height: side)
+                VStack(spacing: 16) {
+                    Dock(game: game, vertical: true)
+                    controls(game)
                 }
+                .frame(width: panel)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            // Leave room under the board for the dock, hint, and buttons (or the win card).
+            let side = min(size.width - 2 * padding, size.height - 300, 640)
+            VStack(spacing: 16) {
+                Dock(game: game, vertical: false)
+                BoardView(game: game, showMistakes: showMistakes)
+                    .frame(width: max(side, 240), height: max(side, 240))
+                controls(game)
+                    .frame(maxWidth: 520)
+                Spacer(minLength: 0)
+            }
+            .padding(.top, 8)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    @ViewBuilder
+    private func controls(_ game: Game) -> some View {
+        if game.isSolved {
+            WinCard(isLast: onNext == nil, onNext: onNext ?? {}, onLevels: onLevels)
                 .transition(.scale(scale: 0.8).combined(with: .opacity))
-            } else {
+        } else {
+            VStack(spacing: 14) {
                 Text(hint(game))
                     .font(.footnote)
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(Theme.water.opacity(0.75))
-                    .frame(height: 18)
+                    .fixedSize(horizontal: false, vertical: true)
                 buttons(game)
             }
-            Spacer(minLength: 0)
         }
-        .padding(.horizontal, 16)
-        .padding(.top, 8)
     }
 
     private func buttons(_ game: Game) -> some View {
@@ -84,9 +109,12 @@ struct GameView: View {
 /// The level's boats, which double as the tool picker.
 private struct Dock: View {
     let game: Game
+    let vertical: Bool
 
     var body: some View {
-        HStack(spacing: 10) {
+        let layout = vertical ? AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+                              : AnyLayout(HStackLayout(spacing: 10))
+        layout {
             item(.dinghy, placed: game.placedDinghies, total: game.level.dinghies, label: "Dinghies") {
                 BoatGlyph(width: 16, length: 26)
             }
@@ -96,7 +124,12 @@ private struct Dock: View {
                 }
             }
             item(.dot, placed: nil, total: nil, label: "Dot") {
-                Circle().fill(Theme.water.opacity(0.8)).frame(width: 10, height: 10).frame(width: 26, height: 26)
+                HStack(spacing: 8) {
+                    Circle().fill(Theme.water.opacity(0.8)).frame(width: 10, height: 10).frame(width: 26, height: 26)
+                    if vertical {
+                        Text("Mark empty").font(.subheadline.weight(.semibold)).foregroundStyle(Theme.foam)
+                    }
+                }
             }
         }
     }
@@ -114,6 +147,7 @@ private struct Dock: View {
                 }
             }
             .padding(.horizontal, 14)
+            .frame(minWidth: vertical ? 150 : nil, alignment: .leading)
             .frame(height: 44)
             .background(Capsule().fill(selected ? .white.opacity(0.2) : .white.opacity(0.07)))
             .overlay(Capsule().strokeBorder(selected ? Theme.amber : .white.opacity(0.12), lineWidth: selected ? 2 : 1))
@@ -161,7 +195,6 @@ private struct BoardView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .aspectRatio(1, contentMode: .fit)
     }
 
     private func grid(cell: CGFloat) -> some View {

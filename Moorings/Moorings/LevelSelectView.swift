@@ -2,12 +2,15 @@ import SwiftUI
 
 struct LevelSelectView: View {
     @Environment(ProgressStore.self) private var progress
+    /// The level open beside the list, in the sidebar layout.
+    let current: Int?
+    let open: (Int) -> Void
     @State private var showSettings = false
     @State private var showRules = false
     /// Chapters the player opened or closed by hand. Finished chapters start closed.
     @State private var toggled: Set<Int> = []
 
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 10), count: 5)
+    private let columns = [GridItem(.adaptive(minimum: 54, maximum: 84), spacing: 10)]
 
     /// The first level the player has not solved yet, if any.
     private var nextLevel: Level? {
@@ -27,6 +30,8 @@ struct LevelSelectView: View {
                 }
                 .padding(.horizontal, 20)
                 .padding(.bottom, 24)
+                .frame(maxWidth: 640)
+                .frame(maxWidth: .infinity)
             }
         }
         .toolbar {
@@ -72,7 +77,7 @@ struct LevelSelectView: View {
             ProgressView(value: Double(solved), total: Double(Levels.all.count))
                 .tint(Theme.amber)
             if let next = nextLevel {
-                NavigationLink(value: next.number) {
+                Button { open(next.number) } label: {
                     HStack {
                         Image(systemName: "play.fill")
                         Text("Continue").fontWeight(.bold)
@@ -85,6 +90,7 @@ struct LevelSelectView: View {
                     .frame(height: 48)
                     .background(Theme.amber, in: RoundedRectangle(cornerRadius: 14))
                 }
+                .buttonStyle(.plain)
                 .accessibilityLabel("Continue with level \(next.number)")
             }
         }
@@ -159,7 +165,8 @@ struct LevelSelectView: View {
         let unlocked = progress.isUnlocked(level)
         let solved = progress.solved.contains(level.number)
         let isNext = unlocked && !solved
-        NavigationLink(value: level.number) {
+        let isOpen = level.number == current
+        Button { open(level.number) } label: {
             Text("\(level.number)")
                 .font(.system(size: 18, weight: .bold, design: .rounded).monospacedDigit())
                 .foregroundStyle(isNext ? Theme.navy : unlocked ? Theme.foam : Theme.foam.opacity(0.35))
@@ -171,7 +178,8 @@ struct LevelSelectView: View {
                 )
                 .overlay(
                     RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(solved ? Theme.amber.opacity(0.8) : .white.opacity(0.12), lineWidth: solved ? 1.5 : 1)
+                        .strokeBorder(isOpen ? Theme.foam : solved ? Theme.amber.opacity(0.8) : .white.opacity(0.12),
+                                      lineWidth: isOpen ? 3 : solved ? 1.5 : 1)
                 )
                 .overlay(alignment: .topTrailing) {
                     if solved {
@@ -182,7 +190,9 @@ struct LevelSelectView: View {
                     }
                 }
         }
+        .buttonStyle(.plain)
         .disabled(!unlocked)
+        .accessibilityAddTraits(isOpen ? .isSelected : [])
         .accessibilityLabel("Level \(level.number)\(solved ? ", solved" : unlocked ? "" : ", locked")")
     }
 }
