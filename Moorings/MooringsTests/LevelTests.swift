@@ -3,17 +3,36 @@ import XCTest
 
 final class LevelTests: XCTestCase {
     func testEveryLevelHasExactlyOneSolution() {
-        XCTAssertEqual(Levels.all.count, 10)
+        XCTAssertEqual(Levels.all.count, 300)
+        XCTAssertEqual(Levels.all.map(\.number), Array(1...300))
+        XCTAssertEqual(Set(Levels.all.map(\.solution)).count, 300, "duplicate boards")
         for level in Levels.all {
             XCTAssertLessThanOrEqual(level.buoys.count, 7, "level \(level.number)")
             XCTAssertEqual(level.solution.count, level.buoys.count, "level \(level.number)")
             XCTAssertLessThanOrEqual(level.dinghies, Board.inventory.dinghies)
             XCTAssertLessThanOrEqual(level.longboats, Board.inventory.longboats)
-            let solutions = Solver.solutions(level, limit: 5)
+            let solutions = Solver.solutions(level, limit: 2)
             XCTAssertEqual(solutions.count, 1, "level \(level.number) has \(solutions.count) solutions")
             XCTAssertEqual(solutions.first, level.solution, "level \(level.number)")
             XCTAssertTrue(Solver.isSolved(level, boats: level.solution), "level \(level.number)")
         }
+    }
+
+    func testLevelFileMatchesTheApp() throws {
+        // The web version reads the stored counts and kit, so they must agree with the app's.
+        let url = try XCTUnwrap(Bundle.main.url(forResource: "levels", withExtension: "json"))
+        let file = try JSONDecoder().decode(LevelFile.self, from: Data(contentsOf: url))
+        for (entry, level) in zip(file.levels, Levels.all) {
+            XCTAssertEqual(entry.rowCounts, level.rowCounts, "level \(level.number)")
+            XCTAssertEqual(entry.colCounts, level.colCounts, "level \(level.number)")
+            XCTAssertEqual(entry.dinghies, level.dinghies, "level \(level.number)")
+            XCTAssertEqual(entry.longboats, level.longboats, "level \(level.number)")
+        }
+        // The first ten levels are the original ones, and difficulty never drops after them.
+        XCTAssertEqual(Levels.all[0].buoys, [Cell(row: 2, col: 0), Cell(row: 4, col: 2), Cell(row: 4, col: 3)])
+        XCTAssertEqual(file.levels[9].solution, [".1O.BB", "....O.", "O1....", "...OO1", "AA.1..", ".O..O1"])
+        let ramp = file.levels.dropFirst(9).map(\.difficulty)
+        XCTAssertEqual(ramp, ramp.sorted())
     }
 
     func testCountsTallyCoveredSquares() {

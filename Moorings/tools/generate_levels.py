@@ -13,11 +13,19 @@ Rules (the app's Puzzle.swift implements the same rules), from the GiiKER board:
 - Row/column counts tally covered cells, so a longboat counts once per cell.
 
 Uniqueness is checked with the row/column counts as clues, as on the physical
-board: with 2-cell longboats, almost no board is unique without them. Prints Swift level strings to stdout. In a level string, "O" is a buoy,
-"1" a dinghy, and a pair of matching letters ("A", "B") a longboat.
+board: with 2-cell longboats, almost no board is unique without them.
 
-Usage: generate_levels.py [seed]
+Levels 1-10 are a hand-tuned introduction (dinghies only, then longboats).
+Levels 11+ come from a large random pool, rated by how a player solves them
+(see rate()), and ordered so difficulty never drops.
+
+Writes the levels as JSON to stdout. Both the iOS app and the web version load
+this file. In each level's "solution", "O" is a buoy, "1" a dinghy, and a pair
+of matching letters ("A", "B") a longboat.
+
+Usage: generate_levels.py [count] [seed] > levels.json
 """
+import json
 import random
 import sys
 
@@ -146,12 +154,138 @@ def render(buoys, boats):
     return ["".join(row) for row in grid]
 
 
-# (dinghies, longboats) per level: dinghies only first, then longboats. Buoys = boats <= 7.
+def options_for(buoy, buoys):
+    """Every boat that could moor at `buoy`: a dinghy or longboat with a cell beside it."""
+    options = set()
+    for cell in neighbors4(buoy):
+        if cell in buoys:
+            continue
+        options.add((cell,))
+        for other in neighbors4(cell):
+            if other not in buoys:
+                options.add(tuple(sorted((cell, other))))
+    return options
+
+
+def rate(buoys, dinghies, longboats, rows, cols):
+    """Solves the board the way a player would and reports the effort.
+
+    Returns (direct, lookahead, rounds, guesses):
+    - direct: boats placed because only one spot was left for their buoy.
+    - lookahead: spots ruled out by trying them and hitting a contradiction
+      after the direct placements that follow.
+    - rounds: how many times the player had to fall back on lookahead.
+    - guesses: options still open when neither rule makes progress.
+    """
+    buoys = sorted(buoys)
+    buoy_set = set(buoys)
+
+    def prune(options, placed):
+        covered = {c for boat in placed.values() for c in boat}
+        r, k = counts(placed.values())
+        d_left = dinghies - sum(len(b) == 1 for b in placed.values())
+        l_left = longboats - sum(len(b) == 2 for b in placed.values())
+        pruned = {}
+        for buoy, boats in options.items():
+            keep = set()
+            for boat in boats:
+                if (len(boat) == 1 and d_left == 0) or (len(boat) == 2 and l_left == 0):
+                    continue
+                if any(touches(a, c) for a in boat for c in covered):
+                    continue
+                rr, kk = r[:], k[:]
+                for x, y in boat:
+                    rr[x] += 1
+                    kk[y] += 1
+                if any(rr[x] > rows[x] or kk[y] > cols[y] for x, y in boat):
+                    continue
+                keep.add(boat)
+            if not keep:
+                return None
+            pruned[buoy] = keep
+        for i in range(N):
+            for need, have, axis in ((rows[i], r[i], 0), (cols[i], k[i], 1)):
+                per_buoy = [[sum(c[axis] == i for c in boat) for boat in boats] for boats in pruned.values()]
+                if have + sum(map(max, per_buoy)) < need or have + sum(map(min, per_buoy)) > need:
+                    return None
+        if sum(all(len(b) == 2 for b in o) for o in pruned.values()) > l_left:
+            return None
+        if sum(all(len(b) == 1 for b in o) for o in pruned.values()) > d_left:
+            return None
+        return pruned
+
+    def place_forced(options, placed):
+        steps = 0
+        while True:
+            options = prune(options, placed)
+            if options is None:
+                return None
+            forced = next((b for b, o in options.items() if len(o) == 1), None)
+            if forced is None:
+                return options, placed, steps
+            placed = {**placed, forced: next(iter(options.pop(forced)))}
+            steps += 1
+
+    options, placed = {b: options_for(b, buoy_set) for b in buoys}, {}
+    direct = lookahead = rounds = 0
+    while True:
+        options, placed, steps = place_forced(options, placed)
+        direct += steps
+        if not options:
+            break
+        changed = False
+        for buoy in list(options):
+            for boat in list(options[buoy]):
+                rest = {b: o for b, o in options.items() if b != buoy}
+                if place_forced(rest, {**placed, buoy: boat}) is None:
+                    options[buoy] = options[buoy] - {boat}
+                    lookahead += 1
+                    changed = True
+        if not changed:
+            break
+        rounds += 1
+    guesses = sum(len(o) - 1 for o in options.values())
+    return direct, lookahead, rounds, guesses
+
+
+def difficulty(buoys, dinghies, longboats, rows, cols):
+    direct, lookahead, rounds, guesses = rate(buoys, dinghies, longboats, rows, cols)
+    return round(direct + 2 * lookahead + 6 * rounds + 25 * guesses + 2 * longboats + 0.5 * len(buoys), 1)
+
+
+def canonical(rows):
+    """The same board under its 8 rotations and reflections, as one key."""
+    grid = [list(r) for r in rows]
+    forms = []
+    for _ in range(4):
+        grid = [list(r) for r in zip(*grid[::-1])]
+        for g in (grid, [r[::-1] for r in grid]):
+            forms.append("".join("O" if ch == "O" else "x" if ch != "." else "." for r in g for ch in r))
+    return min(forms)
+
+
+def unique_puzzle(kit, rng):
+    while True:
+        p = random_puzzle(*kit, rng)
+        if not p:
+            continue
+        buoys, boats = p
+        clues = counts(boats)
+        if len(solve(buoys, *kit, *clues)[0]) == 1:
+            return buoys, boats, clues
+
+
+# (dinghies, longboats) for levels 1-10: dinghies only first, then longboats. Buoys = boats <= 7.
 PLAN = [(3, 0), (4, 0), (5, 0), (6, 0), (3, 1), (4, 1), (5, 1), (6, 1), (4, 2), (5, 2)]
 
+# Kits for levels 11+, with how many candidates to draw from each. Bigger kits
+# reach harder boards, so they get more draws.
+LATER_KITS = {(5, 0): 300, (6, 0): 400, (7, 0): 1500, (4, 1): 300, (5, 1): 800,
+              (6, 1): 3000, (3, 2): 500, (4, 2): 2000, (5, 2): 6000}
 
-def main():
-    rng = random.Random(int(sys.argv[1]) if len(sys.argv) > 1 else 2026)
+
+def intro_levels(seed):
+    rng = random.Random(seed)
     candidates = {}
     for kit in sorted(set(PLAN)):
         pool = []
@@ -166,21 +300,86 @@ def main():
             found, _ = solve(buoys, *kit, *clues)
             if len(found) != 1:
                 continue
-            # Difficulty: how many placements the buoys alone allow, which is how
-            # much the player must narrow down with the counts.
+            # How many placements the buoys alone allow.
             _, nodes = solve(buoys, *kit, [2 * N] * N, [2 * N] * N, limit=10**9)
             pool.append((nodes, render(buoys, boats)))
         pool.sort()
         candidates[kit] = pool
-        print(f"// kit {kit}: {len(pool)} unique puzzles in {tries} tries", file=sys.stderr)
-
-    # Rising difficulty: early levels take easy picks, later ones hard picks.
+    levels = []
     for n, kit in enumerate(PLAN):
         pool = candidates[kit]
         frac = 0.2 + 0.75 * n / (len(PLAN) - 1)
-        nodes, rows = pool[min(len(pool) - 1, int(frac * len(pool)))]
-        joined = ", ".join(f'"{r}"' for r in rows)
-        print(f"        Level(number: {n + 1}, solution: [{joined}]),  // search nodes {nodes}")
+        levels.append(pool[min(len(pool) - 1, int(frac * len(pool)))][1])
+    return levels
+
+
+def later_levels(count, floor, seen, seed):
+    """`count` boards at least as hard as `floor`, easiest first."""
+    rng = random.Random(seed)
+    pool = {}
+    for kit, draws in LATER_KITS.items():
+        for _ in range(draws):
+            buoys, boats, clues = unique_puzzle(kit, rng)
+            rows = render(buoys, boats)
+            key = canonical(rows)
+            score = difficulty(buoys, *kit, *clues)
+            if key not in seen and score >= floor and (key not in pool or pool[key][0] < score):
+                pool[key] = (score, rows)
+    ranked = sorted(pool.values())
+    print(f"// pool: {len(ranked)} distinct boards at difficulty {floor}+", file=sys.stderr)
+    if len(ranked) < count:
+        sys.exit(f"pool too small: {len(ranked)} < {count}")
+    # Each pick aims halfway between an even step through the ranking and an even
+    # step in difficulty, so the climb stays steady where boards are scarce.
+    top, picks, j = ranked[-1][0], [], -1
+    for i in range(count):
+        quantile = ranked[round(i * (len(ranked) - 1) / (count - 1))][0]
+        target = (quantile + floor + (top - floor) * i / (count - 1)) / 2
+        j = max(j + 1, next(k for k, (score, _) in enumerate(ranked) if score >= target))
+        j = min(j, len(ranked) - (count - i))
+        picks.append(ranked[j][1])
+    return picks
+
+
+def level_json(number, rows):
+    buoys = [(r, c) for r in range(N) for c in range(N) if rows[r][c] == "O"]
+    cells = {}
+    for r in range(N):
+        for c in range(N):
+            if rows[r][c] not in ".O":
+                cells.setdefault(rows[r][c] + (f"{r},{c}" if rows[r][c] == "1" else ""), []).append([r, c])
+    boats = sorted(cells.values())
+    dinghies = sum(len(b) == 1 for b in boats)
+    longboats = len(boats) - dinghies
+    row_counts, col_counts = counts([tuple(map(tuple, b)) for b in boats])
+    return {
+        "number": number,
+        "solution": rows,
+        "buoys": [list(b) for b in buoys],
+        "boats": boats,
+        "dinghies": dinghies,
+        "longboats": longboats,
+        "rowCounts": row_counts,
+        "colCounts": col_counts,
+        "difficulty": difficulty(set(buoys), dinghies, longboats, row_counts, col_counts),
+    }
+
+
+def main():
+    count = int(sys.argv[1]) if len(sys.argv) > 1 else 300
+    seed = int(sys.argv[2]) if len(sys.argv) > 2 else 2026
+    intro = intro_levels(seed)
+    levels = [level_json(n + 1, rows) for n, rows in enumerate(intro)]
+    later = later_levels(count - len(intro), levels[-1]["difficulty"], {canonical(r) for r in intro}, seed + 1)
+    levels += [level_json(len(intro) + n + 1, rows) for n, rows in enumerate(later)]
+    json.dump({
+        "version": 1,
+        "size": N,
+        "inventory": {"dinghies": 7, "longboats": 2},
+        "legend": {"O": "buoy", "1": "dinghy", "A/B": "the two cells of one longboat", ".": "water"},
+        "levels": levels,
+    }, sys.stdout, separators=(",", ":"))
+    sys.stdout.write("\n")
 
 
 if __name__ == "__main__":
